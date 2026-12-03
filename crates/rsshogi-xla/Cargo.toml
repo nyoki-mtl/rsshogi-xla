@@ -1,0 +1,12 @@
+[package]
+name = "rsshogi-xla"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Shogi rules as OpenXLA computation graphs built from Rust"
+publish = false
+
+[dependencies]
+libloading.workspace = true
+rsshogi.workspace = true

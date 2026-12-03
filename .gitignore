@@ -1,0 +1,11 @@
+/target/
+/work_dir/
+/docs/book/book/
+**/*.rs.bk
+*.pdb
+.env
+.env.*
+/.vscode/
+/.idea/
+/.serena/
+/.claude/settings.local.json

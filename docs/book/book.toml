@@ -1,0 +1,19 @@
+[book]
+title = "rsshogi-xla マニュアル"
+authors = ["rsshogi-xla Developers"]
+language = "ja"
+src = "src"
+description = "将棋のルールを計算グラフとして記述し、OpenXLA デバイス（CPU / TPU）上でバッチ実行する rsshogi-xla の導入ガイド、Rust API リファレンス、テンソル契約仕様、および内部アルゴリズムを解説する公式マニュアル。"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+[output.html]
+default-theme = "navy"
+preferred-dark-theme = "ayu"
+git-repository-url = "https://github.com/nyoki-mtl/rsshogi-xla"
+additional-css = ["theme/custom.css"]
+
+[output.html.print]
+enable = false
