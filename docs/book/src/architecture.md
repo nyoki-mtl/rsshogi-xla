@@ -40,7 +40,7 @@ crates/rsshogi-xla/src/
 │   ├── perft.rs                段のバッファを深さ優先で受け渡すデバイス上の perft（Perft, compact_legal_moves）
 │   ├── playout.rs              合法手の一様サンプリングによるデバイス上乱数対局（Playout, random_playout）
 │   └── position/               局面のバッチ状態、着手適用、盤面ハッシュ、千日手、入玉宣言
-│       ├── mod.rs              PositionBatch（14 テンソル）、PositionGraph、盤面反転 flip
+│       ├── mod.rs              PositionBatch（15 テンソル）、PositionGraph、盤面反転 flip
 │       ├── normalized.rs       ホスト側の正規化局面 NormalizedPosition（rsshogi::Position との変換）
 │       ├── hash.rs             混合関数による盤面・手番の 64-bit（U32 [2]）キー計算
 │       └── rules.rs            千日手・連続王手・優劣局面の履歴走査、深さ指定反復判定、27 点法入玉宣言判定

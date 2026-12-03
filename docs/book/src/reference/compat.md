@@ -25,7 +25,7 @@
 
 | 操作・概念 | `rsshogi`（CPU・単一局面） | `rsshogi-xla`（ホスト変換 / XLA 計算グラフ） |
 | :--- | :--- | :--- |
-| **局面状態** | `rsshogi::board::Position` | ホスト：[`NormalizedPosition`](../api/position.md#normalizedpositionホスト側の正規化局面)<br>デバイス：[`PositionBatch`](../api/position.md#positionbatchデバイス上のバッチ局面状態)（14 テンソル） |
+| **局面状態** | `rsshogi::board::Position` | ホスト：[`NormalizedPosition`](../api/position.md#normalizedpositionホスト側の正規化局面)<br>デバイス：[`PositionBatch`](../api/position.md#positionbatchデバイス上のバッチ局面状態)（15 テンソル） |
 | **SFEN からの構築** | `Position::from_sfen(sfen)` | ホスト：`NormalizedPosition::from_position(&pos)`<br>グラフ：`PositionGraph::from_normalized(&board, &hand, &side_to_move, &game_ply)` |
 | **指し手の表現** | `Move`（16 bit 構造体） | `MoveLabel` の raw 値（`0..2187` の `S32 [B]`） |
 | **指し手 → ラベル変換** | `MoveLabel::from_move(mv, pos.turn())` | 同左（`rsshogi::labels::policy::MoveLabel::from_move` を使用） |
