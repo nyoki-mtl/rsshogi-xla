@@ -9,7 +9,7 @@
 |---|---|
 | **正規化局面と指し手変換** | 手番側視点に統一した盤面 `S32 [B, 81]` と持ち駒 `S32 [B, 2, 7]` のテンソル契約、ホスト側 `rsshogi::board::Position` との相互変換（`NormalizedPosition`）、行動ラベル `MoveLabel`（2187 次元）と `rsshogi::types::Move` の変換（`labels::move_from_label`）。 |
 | **テンソル合法手生成** | 飛び駒の遮り判定、王手検出、絶対ピン判定、王手回避、玉の自殺手除外、二歩、行き所のない駒、および打った歩の捕獲と相手玉の移動可否による打ち歩詰め判定を含む全合法手マスク `Pred [B, 2187]` と合法手の数 `S32 [B]` の生成（`board::movegen::generate_legal_all`、`count_legal_all`）。 |
-| **バッチ局面管理と将棋規則** | `PositionGraph` と `PositionBatch`（14 テンソル）によるバッチ単位の着手適用（`apply_move`）、64-bit 盤面ハッシュと固定容量 `H` の履歴による千日手・連続王手・優等/劣等局面判定、探索木の深さを指定した反復検出（`repetition_state_with_distance`）、27 点法の入玉宣言判定。 |
+| **バッチ局面管理と将棋規則** | `PositionGraph` と `PositionBatch`（15 テンソル）によるバッチ単位の着手適用（`apply_move`）、64-bit 盤面ハッシュと固定容量 `H` の履歴による千日手・連続王手・優等/劣等局面判定、探索木の深さを指定した反復検出（`repetition_state_with_distance`）、27 点法の入玉宣言判定。 |
 | **デバイス完結の乱数対局** | `stablehlo.while` ループ内で合法手の一様サンプリング（MurmurHash3 ベースの決定論的乱数）と局面更新を繰り返す `random_playout`。CPU プラグインと TPU 実機の間でビット単位で一致する行動列を生成し、ルール照合とスループット計測の基準となる。 |
 | **StableHLO グラフ構築層** | 外部の C++ バインディングに依存せず、Rust の型と演算子オーバーロードから MLIR generic 形式の StableHLO テキストを生成する `stablehlo::Builder` と `Tensor`（ブロードキャスト、`dot_general`、`gather` / `scatter`、`sort`、`while_loop` / `fori_loop`）。 |
 | **PJRT C API 接続層** | 実行時に共有ライブラリ（`libpjrt_cpu.so` や `libtpu.so`）を動的ロードし、コンパイル、ホスト・デバイス間の行優先バッファ転送、非 donation 実行を担う軽量な FFI 接続層（`pjrt::Plugin`、`Client`、`Executable`、`Buffer`）。 |
@@ -53,7 +53,7 @@ assert!(mlir_text.contains("module @initial_legal_moves"));
 |---|---|---|
 | **環境を整えて最初のグラフを動かす** | [はじめに](getting-started/installation.md) | ツールチェーンと PJRT プラグインの準備、[クイックスタート](getting-started/quickstart.md)、バッチ対局ループや探索統合の[実践レシピ集](getting-started/examples.md)。 |
 | **Rust からグラフ構築やデバイス実行を組み込む** | [Rust API リファレンス](api/index.md) | [`PositionGraph` / `PositionBatch`](api/position.md)、[`generate_legal_all` / `AttackTables`](api/movegen.md)、[`random_playout`](api/playout.md)、[`stablehlo`](api/stablehlo.md)、[`pjrt`](api/pjrt.md) の全公開 API 仕様。 |
-| **テンソル形状、駒コード、行動ラベルの契約を確認する** | [テンソル契約とデータ仕様](reference/normalized-position.md) | [正規化局面と座標系](reference/normalized-position.md)、[2187 行動ラベル仕様](reference/move-labels.md)、[`PositionBatch` の 14 テンソル契約](reference/position-batch.md)、[千日手・入玉宣言仕様](reference/rules.md)、[`rsshogi` との対応表](reference/compat.md)、[FAQ](reference/faq.md)。 |
+| **テンソル形状、駒コード、行動ラベルの契約を確認する** | [テンソル契約とデータ仕様](reference/normalized-position.md) | [正規化局面と座標系](reference/normalized-position.md)、[2187 行動ラベル仕様](reference/move-labels.md)、[`PositionBatch` の 15 テンソル契約](reference/position-batch.md)、[千日手・入玉宣言仕様](reference/rules.md)、[`rsshogi` との対応表](reference/compat.md)、[FAQ](reference/faq.md)。 |
 | **テンソル演算アルゴリズムや TPU 最適化の仕組みを知る** | [内部設計とアルゴリズム](internals/index.md) | [`AttackTables` の表構造](internals/attack-tables.md)、[`bf16` 行列積による合法手生成と打ち歩詰め](internals/movegen.md)、[`source_rays` による着手適用](internals/position-update.md)、[千日手走査](internals/repetition-and-declaration.md)、[PJRT / StableHLO の内部設計](internals/stablehlo-and-pjrt.md)、[検証と TPU プロファイル](internals/verification.md)。 |
 
 ## 関連リポジトリと外部リンク

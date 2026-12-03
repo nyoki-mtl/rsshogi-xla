@@ -94,7 +94,7 @@ assert_eq!(norm.board[4 * 9], 24);
 | `TENSOR_COUNT` | `pub const TENSOR_COUNT: usize = 15` | `PositionBatch` を構成するテンソルの総数。 |
 | `tensors` | `pub fn tensors(&self) -> Vec<Tensor>` | `while_loop` の状態や関数の戻り値に渡すため、15 個のテンソルをフィールド定義順の `Vec<Tensor>` として返す。 |
 | `from_tensors` | `pub fn from_tensors(tensors: &[Tensor]) -> Self` | `tensors()` と同じ順序で並んだ長さ 15 のスライスから `PositionBatch` を復元する。スライス長が 15 でない場合は panic する。 |
-| `select` | `pub fn select(condition: &Tensor, on_true: &Self, on_false: &Self) -> Self` | `condition`（`Pred [B]`）が真のバッチ要素には `on_true`、偽のバッチ要素には `on_false` の局面を全 14 テンソルにわたって選択する。 |
+| `select` | `pub fn select(condition: &Tensor, on_true: &Self, on_false: &Self) -> Self` | `condition`（`Pred [B]`）が真のバッチ要素には `on_true`、偽のバッチ要素には `on_false` の局面を全 15 テンソルにわたって選択する。 |
 
 ---
 

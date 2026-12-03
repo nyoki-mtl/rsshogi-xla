@@ -19,15 +19,16 @@ let batch = 32i64;
 let capacity = 161i64;
 let builder = Builder::new("masked_step");
 
-// 現在の PositionBatch（14 テンソル）と行動ラベルを入力パラメータとして受け取る
+// 現在の PositionBatch（15 テンソル）と行動ラベルを入力パラメータとして受け取る
 let params = vec![
     builder.parameter(ElementType::S32, &[batch, Square::COUNT as i64]),
     builder.parameter(ElementType::S32, &[batch, 2, HandPiece::COUNT as i64]),
     builder.parameter(ElementType::S32, &[batch]),
     builder.parameter(ElementType::S32, &[batch]),
     builder.parameter(ElementType::S32, &[batch]),
-    builder.parameter(ElementType::U32, &[batch, capacity, 2]),
-    builder.parameter(ElementType::S32, &[batch, capacity, HandPiece::COUNT as i64]),
+    builder.parameter(ElementType::U32, &[batch, capacity]), // board_keys_low
+    builder.parameter(ElementType::U32, &[batch, capacity]), // board_keys_high
+    builder.parameter(ElementType::S32, &[batch, capacity]), // hand_history
     builder.parameter(ElementType::S32, &[batch, capacity]),
     builder.parameter(ElementType::S32, &[batch, capacity]),
     builder.parameter(ElementType::S32, &[batch, 2]),
@@ -84,7 +85,7 @@ let seed = builder.parameter(ElementType::U32, &[]);
 let graph = PositionGraph::new(&builder, EnteringKingRule::Point27, i64::from(max_steps) + 1);
 let initial = graph.from_normalized(&board, &hand, &side, &game_ply);
 
-// ループ状態: [step (S32 []), PositionBatch の 14 テンソル...]
+// ループ状態: [step (S32 []), PositionBatch の 15 テンソル...]
 let mut init_carry = vec![builder.scalar(ElementType::S32, 0)];
 init_carry.extend(initial.tensors());
 
