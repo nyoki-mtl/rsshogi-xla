@@ -21,7 +21,7 @@ use rsshogi_xla::labels::move_from_label;
 
 ## `move_from_label`
 
-```rust
+```rust,ignore
 pub fn move_from_label(position: &Position, label: MoveLabel) -> Option<Move>
 ```
 

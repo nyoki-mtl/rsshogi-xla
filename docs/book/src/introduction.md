@@ -9,10 +9,10 @@
 |---|---|
 | **正規化局面と指し手変換** | 手番側視点に統一した盤面 `S32 [B, 81]` と持ち駒 `S32 [B, 2, 7]` のテンソル契約、ホスト側 `rsshogi::board::Position` との相互変換（`NormalizedPosition`）、行動ラベル `MoveLabel`（2187 次元）と `rsshogi::types::Move` の変換（`labels::move_from_label`）。 |
 | **テンソル合法手生成** | 飛び駒の遮り判定、王手検出、絶対ピン判定、王手回避、玉の自殺手除外、二歩、行き所のない駒、および打った歩の捕獲と相手玉の移動可否による打ち歩詰め判定を含む全合法手マスク `Pred [B, 2187]` と合法手の数 `S32 [B]` の生成（`board::movegen::generate_legal_all`、`count_legal_all`）。 |
-| **バッチ局面管理と将棋規則** | `PositionGraph` と `PositionBatch`（15 テンソル）によるバッチ単位の着手適用（`apply_move`）、64-bit 盤面ハッシュと固定容量 `H` の履歴による千日手・連続王手・優等/劣等局面判定、探索木の深さを指定した反復検出（`repetition_state_with_distance`）、27 点法の入玉宣言判定。 |
-| **デバイス完結の乱数対局** | `stablehlo.while` ループ内で合法手の一様サンプリング（MurmurHash3 ベースの決定論的乱数）と局面更新を繰り返す `random_playout`。CPU プラグインと TPU 実機の間でビット単位で一致する行動列を生成し、ルール照合とスループット計測の基準となる。 |
-| **StableHLO グラフ構築層** | 外部の C++ バインディングに依存せず、Rust の型と演算子オーバーロードから MLIR generic 形式の StableHLO テキストを生成する `stablehlo::Builder` と `Tensor`（ブロードキャスト、`dot_general`、`gather` / `scatter`、`sort`、`while_loop` / `fori_loop`）。 |
-| **PJRT C API 接続層** | 実行時に共有ライブラリ（`libpjrt_cpu.so` や `libtpu.so`）を動的ロードし、コンパイル、ホスト・デバイス間の行優先バッファ転送、非 donation 実行を担う軽量な FFI 接続層（`pjrt::Plugin`、`Client`、`Executable`、`Buffer`）。 |
+| **バッチ局面管理と将棋規則** | `PositionGraph` と `PositionBatch`（15 テンソル）によるバッチ単位の着手適用（`apply_move`）、64-bit 盤面ハッシュと固定容量 `H` の履歴による千日手・連続王手・優等/劣等局面判定、探索木の深さを指定した反復検出（`repetition_state_with_distance`）、`rsshogi` と同じ順序の合法手整列キー（`native_legal_move_order`）、27 点法の入玉宣言判定。 |
+| **デバイス完結の乱数対局と perft** | `stablehlo.while` ループ内で合法手の一様サンプリング（MurmurHash3 ベースの決定論的乱数）と局面更新を繰り返す `random_playout`、および段のバッファを深さ優先で受け渡して葉の数を数える `Perft`。CPU プラグインと TPU 実機の間で一致する結果を生成し、ルール照合とスループット計測の基準となる。 |
+| **StableHLO グラフ構築層** | 外部の C++ バインディングに依存せず、Rust の型と演算子オーバーロードから MLIR generic 形式の StableHLO テキストを生成する `stablehlo::Builder` と `Tensor`（ブロードキャスト、精度指定可能な `dot_general`、高精度単項演算、`gather` / `scatter`、`sort`、`while_loop` / `fori_loop`）。 |
+| **PJRT C API 接続層** | 実行時に共有ライブラリ（`libpjrt_cpu.so` や `libtpu.so`）を動的ロードし、単一デバイス固定または複数デバイス向けのポータブルコンパイル、ホストとデバイス間の行優先バッファ転送、非 donation 実行、実行時のクライアントおよび配置デバイス照合、スレッド安全な共有（`Send + Sync`）を担う軽量な FFI 接続層（`pjrt::Plugin`、`Client`、`Executable`、`Buffer`）。 |
 
 ## 最小コード例
 
@@ -58,5 +58,7 @@ assert!(mlir_text.contains("module @initial_legal_moves"));
 
 ## 関連リポジトリと外部リンク
 
-- **rsshogi**：<https://github.com/nyoki-mtl/rsshogi>（ホスト側の局面型・指し手型・参照実装として利用する将棋コアライブラリ）
+- **rsshogi-xla（GitHub）**：<https://github.com/nyoki-mtl/rsshogi-xla>
+- **rsshogi-xla（crates.io / docs.rs）**：<https://crates.io/crates/rsshogi-xla> / <https://docs.rs/rsshogi-xla>
+- **rsshogi**：<https://github.com/nyoki-mtl/rsshogi>（ホスト側の局面型、指し手型、参照実装として利用する将棋コアライブラリ。マニュアル：<https://nyoki-mtl.github.io/rsshogi/>）
 - **OpenXLA / StableHLO / PJRT**：<https://openxla.org/>

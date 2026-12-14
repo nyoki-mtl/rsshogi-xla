@@ -1,6 +1,6 @@
 # rsshogi（CPU）との API・型対応表
 
-`rsshogi-xla` は、CPU 向けの将棋ルールライブラリである `rsshogi`（`=1.7.5`、`features = ["policy-labels"]`）をホスト側の型基盤および参照実装として使用している。このページでは、単一局面を CPU で扱う `rsshogi` と、バッチ局面を XLA デバイス上で扱う `rsshogi-xla` の API・データ構造の対応関係を整理する。
+`rsshogi-xla` は、CPU 向けの将棋ルールライブラリである `rsshogi`（`1.7.7`、`features = ["policy-labels"]`）をホスト側の型基盤および参照実装として使用している。このページでは、単一局面を CPU で扱う `rsshogi` と、バッチ局面を XLA デバイス上で扱う `rsshogi-xla` の API・データ構造の対応関係を整理する。
 
 ---
 
@@ -31,6 +31,7 @@
 | **指し手 → ラベル変換** | `MoveLabel::from_move(mv, pos.turn())` | 同左（`rsshogi::labels::policy::MoveLabel::from_move` を使用） |
 | **ラベル → 指し手変換** | — | [`rsshogi_xla::labels::move_from_label(&pos, label)`](../api/labels.md) |
 | **全合法手生成** | `rsshogi::movegen::generate_legal_all(&pos, &mut list)` | [`rsshogi_xla::board::generate_legal_all(&tables, &board, &hand)`](../api/movegen.md)<br>（または `PositionBatch::legal_mask`） |
+| **合法手の生成順再現** | `rsshogi::movegen::generate_legal_all` の出力順 | [`PositionGraph::native_legal_move_order(&position, &labels)`](../api/position.md#positiongraphnative_legal_move_order) |
 | **王手判定** | `pos.in_check()` | `LegalMoves::is_in_check` / `PositionBatch::is_in_check`（`Pred [B]`） |
 | **1 手進める** | `pos.do_move(mv)` | [`PositionGraph::apply_move(&position, &label)`](../api/position.md#positiongraphapply_move) |
 | **千日手判定** | `pos.repetition_state()` | `PositionBatch::repetition_state`（`S32 [B]`） |

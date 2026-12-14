@@ -10,17 +10,35 @@
 Rust 1.95 以降（Edition 2024）が必要である。
 リポジトリには `rust-toolchain.toml` が同梱されており、`rustup` 環境では自動的に `1.95.0`（`rustfmt`、`clippy` 含む）が選択される。
 
-利用側の `Cargo.toml` から依存として追加する場合は、`rsshogi-xla` とホスト側型定義用の `rsshogi`（`=1.7.5`、`policy-labels` feature 有効）を指定する。
+### crates.io から導入する
+
+利用側の `Cargo.toml` に `rsshogi-xla` とホスト側型定義用の `rsshogi`（`1.7.7`、`policy-labels` feature 有効）を追加する。
+既存のプロジェクトで `rsshogi` を別の版に固定している場合は、固定版を `1.7.7` に揃えてロックファイルも更新する。
 
 ```toml
 [dependencies]
-rsshogi = { version = "=1.7.5", features = ["policy-labels"] }
-rsshogi-xla = { path = "../rsshogi-xla/crates/rsshogi-xla" }
+rsshogi = { version = "1.7.7", features = ["policy-labels"] }
+rsshogi-xla = "0.1.0"
 ```
+
+公開 API の rustdoc は [docs.rs/rsshogi-xla](https://docs.rs/rsshogi-xla)、パッケージ情報は [crates.io/crates/rsshogi-xla](https://crates.io/crates/rsshogi-xla) から確認できる。
+
+### ソースから導入する
+
+開発中の変更やリポジトリ同梱の example を直接使う場合は、Git リポジトリまたはローカルパスから参照する。
+
+```toml
+[dependencies]
+rsshogi = { version = "1.7.7", features = ["policy-labels"] }
+rsshogi-xla = { git = "https://github.com/nyoki-mtl/rsshogi-xla" }
+```
+
+ローカルのチェックアウトを参照する場合は `path = "../rsshogi-xla/crates/rsshogi-xla"` を指定する。
 
 ### PJRT プラグイン不要の基本チェック
 
-クローン直後の動作確認や、グラフ構築ロジック・定数テーブル・正規化変換の検証は PJRT プラグインなしで実行できる。
+クローン直後の動作確認や、グラフ構築ロジック、定数テーブル、正規化変換の検証は PJRT プラグインなしで実行できる。
+通常のテストと品質検査の入口はローカルの `make check` であり、GitHub Actions では mdBook のビルドと GitHub Pages への公開（`.github/workflows/docs.yml`）のみを実行する。
 
 ```console
 make check
@@ -43,19 +61,21 @@ make check
 
 | 実行ターゲット | 共有ライブラリ例 | 主な用途 |
 | :--- | :--- | :--- |
-| **XLA CPU プラグイン** | `libpjrt_cpu.so`（Linux / WSL x86_64） | ローカル開発環境や CI における計算グラフのコンパイル検証、および `rsshogi` 参照実装との全手パリティ照合（`make check-xla`）。 |
+| **XLA CPU プラグイン** | `libpjrt_cpu.so`（Linux / WSL2 x86_64） | ローカル開発環境における計算グラフのコンパイル検証、および `rsshogi` 参照実装との全手パリティ照合（`make check-xla`）。 |
 | **Cloud TPU プラグイン** | `libtpu.so`（Cloud TPU VM / Colab TPU） | TPU v5e / v6e 等の実機デバイス上での高速バッチ実行とプロファイリング。 |
 
-### CPU プラグイン（Linux / WSL Ubuntu 24.04）
+### CPU プラグイン（Linux / WSL2 Ubuntu 24.04）
 
 Linux または Windows Subsystem for Linux（WSL2 の Ubuntu 24.04）上に `libpjrt_cpu.so` を配置し、`RSSHOGI_XLA_PJRT_PLUGIN` に絶対パスを設定する。
+複数デバイス向けのポータブル実行テストを含めて `make check-xla` を通すには、`XLA_FLAGS` で仮想デバイス数を 2 以上に指定する。
 
 ```console
 export RSSHOGI_XLA_PJRT_PLUGIN=/path/to/libpjrt_cpu.so
+export XLA_FLAGS=--xla_force_host_platform_device_count=2
 make check-xla
 ```
 
-`make check-xla` は `--ignored` が付与された全デバイス統合テスト（合法手生成、局面更新、千日手・連続王手・優劣局面、入玉宣言、乱数対局、StableHLO 各演算、PJRT バッファ非消費）と `pjrt_connection` サンプルをリリースビルドで実行する。
+`make check-xla` は `--ignored` が付与された全デバイス統合テスト（合法手生成、局面更新、千日手・連続王手・優劣局面、入玉宣言、乱数対局、perft、StableHLO 各演算、PJRT バッファ非消費および複数デバイスポータブル実行）と `pjrt_connection` サンプルをリリースビルドで実行する。
 
 ### Cloud TPU / Colab TPU（`libtpu.so`）
 
@@ -63,7 +83,7 @@ Cloud TPU VM や Google Colab の TPU ランタイムには、Python 環境内�
 そのパスを `RSSHOGI_XLA_PJRT_PLUGIN` に指定することで、Python を介さず Rust バイナリから直接 TPU を駆動できる。
 
 > [!NOTE]
-> `rsshogi-xla` の PJRT バインディングは PJRT C API 0.116 のヘッダから生成されているが、各 API 構造体の `struct_size` を実行時に検査してフィールドを読み出す設計になっている。そのため、ヘッダより古い PJRT C API を実装するプラグイン（たとえば PJRT API 0.75 の `libtpu.so` や 0.114 の `libpjrt_cpu.so`）とも再コンパイルなしでそのまま互換動作する。
+> PJRT C API 0.116 のヘッダからバインディングを生成している。ロード時には API のメジャーバージョン、構造体の `struct_size`、必須の関数を確認する。PJRT API 0.114 の CPU プラグインなど、バインディングより古いプラグインでも、これらの条件を満たせば使える。導入するプラグインで下の接続確認を実行する。
 
 WSL から Colab TPU セッションを確保してサンプルを実行・プロファイルする自動化スクリプトについては、[検証体系と実機プロファイリング](../internals/verification.md) およびリポジトリの `scripts/README.md` を参照。
 

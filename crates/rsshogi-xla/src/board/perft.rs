@@ -138,10 +138,11 @@ pub fn compact_legal_moves(mask: &Tensor, capacity: i64) -> CompactedMoves {
     let slot = builder.iota(ElementType::S32, &[capacity], 0);
     let valid = slot.lt(&total);
     let slot = valid.select(&slot, 0);
+    let has_moves = total.gt(0);
     // 累積が slot 以下の親の数が、slot 番目の手の親の行になる。
     let before = taken.reshape(&[1, batch])
         & inclusive.reshape(&[1, batch]).le(slot.reshape(&[capacity, 1]));
-    let parent = before.convert(ElementType::S32).sum(&[1]);
+    let parent = has_moves.select(before.convert(ElementType::S32).sum(&[1]), 0);
     let rank = &slot - exclusive.take(&parent, 0);
 
     // 親の中の順位から、クラスと移動先を順に求める。
@@ -150,14 +151,15 @@ pub fn compact_legal_moves(mask: &Tensor, capacity: i64) -> CompactedMoves {
     let parent_inclusive = class_inclusive.take(&parent, 0);
     let parent_exclusive = (&class_inclusive - &class_counts).take(&parent, 0);
     let rank_column = rank.reshape(&[capacity, 1]);
-    let class = parent_inclusive.le(&rank_column).convert(ElementType::S32).sum(&[1]);
+    let class =
+        has_moves.select(parent_inclusive.le(&rank_column).convert(ElementType::S32).sum(&[1]), 0);
     let class_column = class.reshape(&[capacity, 1]);
     let classes = builder.iota(ElementType::S32, &[1, CLASSES], 1);
     let start = classes.eq(&class_column).select(&parent_exclusive, 0).sum(&[1]);
     let row = mask.reshape(&[batch * CLASSES, N]).take(&(&parent * CLASSES as i32 + &class), 0);
     let row_inclusive = inclusive_scan(&row.convert(ElementType::S32), 1);
     let offset = (&rank - &start).reshape(&[capacity, 1]);
-    let to = row_inclusive.le(&offset).convert(ElementType::S32).sum(&[1]);
+    let to = has_moves.select(row_inclusive.le(&offset).convert(ElementType::S32).sum(&[1]), 0);
     CompactedMoves { consumed, total, parent, label: class * N as i32 + to, valid }
 }
 

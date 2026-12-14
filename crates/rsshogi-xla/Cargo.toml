@@ -3,9 +3,13 @@ name = "rsshogi-xla"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license = "MIT AND Apache-2.0"
 description = "Shogi rules as OpenXLA computation graphs built from Rust"
-publish = false
+repository = "https://github.com/nyoki-mtl/rsshogi-xla"
+documentation = "https://docs.rs/rsshogi-xla"
+readme = "README.md"
+publish = ["crates-io"]
+include = ["src/", "examples/", "tests/", "README.md", "LICENSE", "LICENSE-APACHE", "NOTICE"]
 
 [dependencies]
 libloading.workspace = true

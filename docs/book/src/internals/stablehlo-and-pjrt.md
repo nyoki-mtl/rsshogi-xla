@@ -10,7 +10,9 @@
 
 MLIR / StableHLO には、人間向けのカスタム構文（pretty form）と、すべての命令を `"dialect.op"(%operands) <{attributes}> : (types) -> result_types` の統一構文で記述する **generic 形式** がある。
 
-OpenXLA の PJRT プラグイン（たとえば PJRT API 0.114 の `libpjrt_cpu.so` と PJRT API 0.75 の `libtpu.so`）では、内蔵されている MLIR パーサのリビジョンが異なるため、pretty form の構文がバージョン間で変化することがある。一方、**generic 形式の構文は MLIR 全体で厳密に安定しており、どのバージョンの PJRT プラグインでも同じ構文で確実に解析できる**。そのため、`Builder::build()` はすべての命令を generic 形式で出力する。
+PJRT プラグインによって同梱の MLIR パーサの版が異なり、演算ごとの独自構文が変わる場合がある。
+`Builder::build()` は独自構文の差を避けるため、命令を MLIR の generic 形式で出力する。
+演算と属性をコンパイルできるかどうかは、プラグインに含まれる StableHLO とバックエンドの実装に依存する。
 
 ```mlir
 module @add_one {
@@ -64,7 +66,13 @@ PJRT プラグイン（特に `libtpu.so` や CPU プラグインのワーカー
 
 ### `non_donatable_input_indices` による入力バッファの保護
 
-XLA コンパイラは、入力と出力の形状・型が一致する場合にバッファのインプレース再利用（Buffer Donation）を試みることがある。`Executable::execute` では、すべての入力引数インデックス `0..num_args` を `PJRT_ExecuteOptions::non_donatable_input_indices` に渡すことで、実行後も呼び出し元の `Buffer` を破棄せず繰り返し参照・再利用できるようにしている。
+XLA コンパイラは、入力と出力の形状・型が一致する場合にバッファのインプレース再利用（Buffer Donation）を試みることがある。`Executable::execute` および `Executable::execute_on_device` では、すべての入力引数インデックス `0..num_args` を `PJRT_ExecuteOptions::non_donatable_input_indices` に渡すことで、実行後も呼び出し元の `Buffer` を破棄せず繰り返し参照・再利用できるようにしている。
+
+### ポータブルコンパイル、スレッド安全性、および実行時照合
+
+- **ポータブルコンパイル（`compile_portable`）**：`COMPILE_OPTIONS`（`num_replicas = 1, num_partitions = 1`）に `compile_portable_executable = true` を加えた `PORTABLE_COMPILE_OPTIONS` を `PJRT_Client_Compile` へ渡すことで、特定のデバイスに縛られない実行可能体を生成する。`execute_on_device` は `PJRT_LoadedExecutable_Execute_Args::execute_device` に指定デバイスを設定して実行する。
+- **所有権の共有と `Send + Sync`**：`Plugin`、`Client`、`Executable`、`Buffer` は内部で `Arc` を使って解放順序を保証し、OpenXLA PJRT C API のスレッド安全性契約のもとで `Send + Sync` を実装する。これにより、複数デバイス分のワーカースレッドから単一の `Client` とポータブル `Executable` を同時に呼び出せる。
+- **実行時のクライアント・配置デバイス照合**：`Buffer` は作成時の `Arc<ClientInner>` と配置先 `*mut PJRT_Device` を保持し、`execute_on_device` の呼び出し直前に全引数の所属クライアント一致と配置デバイス一致を検査する。これにより、別クライアントや別デバイスのバッファを誤って FFI 境界へ渡す事故を防止している。
 
 ### ホスト読み出し時の行優先（Row-major）レイアウト指定
 

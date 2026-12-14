@@ -26,7 +26,7 @@ use rsshogi_xla::board::playout::{
 
 ## `Playout`（乱数対局グラフの出力構造体）
 
-```rust
+```rust,ignore
 pub struct Playout {
     pub position: PositionBatch,
     pub actions: Tensor,
@@ -46,7 +46,7 @@ pub struct Playout {
 
 ### `mix32`（32-bit 整数ハッシュ攪拌）
 
-```rust
+```rust,ignore
 pub fn mix32(x: &Tensor) -> Tensor
 ```
 
@@ -55,7 +55,7 @@ pub fn mix32(x: &Tensor) -> Tensor
 
 ### `sample_uniform`（合法手の一様サンプリング）
 
-```rust
+```rust,ignore
 pub fn sample_uniform(legal_mask: &Tensor, seed: &Tensor, step: &Tensor) -> Tensor
 ```
 
@@ -64,11 +64,11 @@ pub fn sample_uniform(legal_mask: &Tensor, seed: &Tensor, step: &Tensor) -> Tens
   - `seed`：`U32 []`（スカラー）の乱数シード。
   - `step`：`S32 []`（スカラー）の現在ステップ番号。
 - **戻り値**：各バッチ要素で選ばれた行動ラベル `S32 [B]`。
-- **アルゴリズム**：バッチ番号 `row`、行動ラベル番号 `column`、`step`、`seed` を `mix32` で混ぜて `1` 以上の擬似乱数キー `U32 [B, 2187]`（最下位ビットを `| 1u32` で立てて非ゼロを保証）を作り、`legal_mask` が偽の要素を `0` にマスクした上で `argmax(1)` をとる。合法手が 1 つ以上あれば必ず合法手の中から一様に選ばれる。
+- バッチ番号、行動ラベル、`step`、`seed` を `mix32` で混ぜ、合法手ごとに非ゼロの擬似乱数キーを作る。非合法手のキーを 0 にした上で `argmax(1)` をとる。同じ最大キーが付いた場合は、行動ラベルが小さい手を選ぶ。
 
 ### `is_stop_position`（対局停止条件の判定）
 
-```rust
+```rust,ignore
 pub fn is_stop_position(position: &PositionBatch) -> Tensor
 ```
 
@@ -82,7 +82,7 @@ pub fn is_stop_position(position: &PositionBatch) -> Tensor
 
 ### `random_playout`（乱数対局ループの構築）
 
-```rust
+```rust,ignore
 pub fn random_playout(
     graph: &PositionGraph,
     initial: &PositionBatch,
@@ -97,7 +97,7 @@ pub fn random_playout(
 
 ### `random_playout_program`（完結した乱数対局 MLIR モジュールの生成）
 
-```rust
+```rust,ignore
 pub fn random_playout_program(
     batch: i64,
     entering_king_rule: EnteringKingRule,

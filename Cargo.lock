@@ -44,9 +44,9 @@ dependencies = [
 
 [[package]]
 name = "rsshogi"
-version = "1.7.5"
+version = "1.7.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a236b53527ece3e2f8bcffea8f714d45a5b78d7b4193d4e1b458197c119998c9"
+checksum = "8a344f9781a6002f6af86a5b3c8b15714bb16277dcd221f3f854582ef99cb163"
 dependencies = [
  "log",
  "thiserror",

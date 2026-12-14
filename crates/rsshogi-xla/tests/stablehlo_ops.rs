@@ -253,3 +253,110 @@ fn bitcast_convert_reinterprets_bits() {
         expected_back.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
     );
 }
+
+#[test]
+#[ignore = "requires RSSHOGI_XLA_PJRT_PLUGIN"]
+fn wide_integer_indices_clamp_gather_and_ignore_oob_scatter() {
+    let builder = Builder::new("wide_indices");
+    let rows = builder.parameter(ElementType::S32, &[2, 3, 2]);
+    let idx = builder.parameter(ElementType::S64, &[2]);
+    let update = builder.parameter(ElementType::S32, &[2, 2]);
+    let gathered = rows.take_rows(&idx);
+    let scattered = rows.scatter_rows(&idx, &update);
+    let empty_src = builder.parameter(ElementType::S32, &[0, 2]);
+    let empty_idx = builder.parameter(ElementType::S32, &[0]);
+    let empty_taken = empty_src.take(&empty_idx, 0);
+    let empty_rows = empty_src.take_rows(&empty_idx);
+    let text = builder.build(&[gathered, scattered, empty_taken, empty_rows]);
+
+    let client = common::client();
+    let executable = client.compile(&text).expect("compile");
+    let row_data = [10, 11, 20, 21, 30, 31, 40, 41, 50, 51, 60, 61];
+    // 2^32 は S32 に切り詰めると 0 に化けるが、範囲外として扱う。
+    let idx_data = [1i64 << 32, -(1i64 << 32)];
+    let update_data = [99, 98, 97, 96];
+    let rows_buf = client.buffer_from_host(&row_data, &[2, 3, 2]).unwrap();
+    let idx_buf = client.buffer_from_host(&idx_data, &[2]).unwrap();
+    let upd_buf = client.buffer_from_host(&update_data, &[2, 2]).unwrap();
+    let empty_src_buf = client.buffer_from_host::<i32>(&[], &[0, 2]).unwrap();
+    let empty_idx_buf = client.buffer_from_host::<i32>(&[], &[0]).unwrap();
+    let outputs = executable
+        .execute(&[&rows_buf, &idx_buf, &upd_buf, &empty_src_buf, &empty_idx_buf])
+        .unwrap();
+    // take_rows は上限側を末尾 (2)、下限側を先頭 (0) へ丸める。
+    assert_eq!(outputs[0].to_host::<i32>().unwrap(), vec![30, 31, 40, 41]);
+    // scatter_rows は範囲外への書き込みを無視し、元の行を保つ。
+    assert_eq!(outputs[1].to_host::<i32>().unwrap(), row_data);
+    assert!(outputs[2].to_host::<i32>().unwrap().is_empty());
+    assert!(outputs[3].to_host::<i32>().unwrap().is_empty());
+}
+
+#[test]
+#[ignore = "requires RSSHOGI_XLA_PJRT_PLUGIN"]
+fn u64_and_min_reductions_use_u64_max_identity() {
+    let builder = Builder::new("u64_reduce");
+    let x = builder.parameter(ElementType::U64, &[3]);
+    let bit_and = x.reduce(&[0], rsshogi_xla::stablehlo::ReduceOp::And);
+    let min_val = x.reduce_min(&[0]);
+    let text = builder.build(&[bit_and, min_val]);
+
+    let client = common::client();
+    let executable = client.compile(&text).expect("compile");
+    let data = [u64::MAX, 0xFFFF_0000_0000_000Fu64, 0x00FF_0000_0000_00FFu64];
+    let buf = client.buffer_from_host(&data, &[3]).unwrap();
+    let outputs = executable.execute(&[&buf]).unwrap();
+    assert_eq!(outputs[0].to_host::<u64>().unwrap(), vec![0x00FF_0000_0000_000Fu64]);
+    assert_eq!(outputs[1].to_host::<u64>().unwrap(), vec![0x00FF_0000_0000_00FFu64]);
+}
+
+#[test]
+#[ignore = "requires RSSHOGI_XLA_PJRT_PLUGIN"]
+fn float_sort_and_argmax_handle_nan_and_neg_inf() {
+    let builder = Builder::new("nan_ops");
+    let x = builder.parameter(ElementType::F32, &[7, 3]);
+    let stable = Tensor::sort_by_key(&x, &[], 1).remove(0);
+    let unstable = Tensor::sort_unstable_by_key(&x, &[], 1).remove(0);
+    let idx = x.argmax(1);
+    let text = builder.build(&[stable, unstable, idx]);
+
+    let client = common::client();
+    let executable = client.compile(&text).expect("compile");
+    let neg_nan = -f32::NAN;
+    let data = [
+        2.0f32,
+        f32::NAN,
+        1.0,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        f32::NAN,
+        f32::NAN,
+        neg_nan,
+        neg_nan,
+        neg_nan,
+        f32::from_bits(0xffc0_0002),
+        f32::from_bits(0xffc0_0001),
+        f32::from_bits(0xffc0_0001),
+        -0.0,
+        0.0,
+        -1.0,
+        0.0,
+        -0.0,
+        -1.0,
+    ];
+    let buf = client.buffer_from_host(&data, &[7, 3]).unwrap();
+    let outputs = executable.execute(&[&buf]).unwrap();
+    let stable_out = outputs[0].to_host::<f32>().unwrap();
+    let unstable_out = outputs[1].to_host::<f32>().unwrap();
+    let idx_out = outputs[2].to_host::<i32>().unwrap();
+    // 1 行目 [2, +NaN, 1] は全順序で [1, 2, +NaN] になる。
+    assert_eq!(stable_out[0], 1.0);
+    assert_eq!(stable_out[1], 2.0);
+    assert!(stable_out[2].is_nan());
+    assert_eq!(unstable_out[0], 1.0);
+    assert_eq!(unstable_out[1], 2.0);
+    assert!(unstable_out[2].is_nan());
+    // 全行とも範囲内 (0..3) の添字を返し、同値は最小添字になる。
+    assert_eq!(idx_out, vec![1, 0, 0, 0, 1, 0, 0]);
+}

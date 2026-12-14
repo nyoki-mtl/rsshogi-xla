@@ -1,0 +1,9 @@
+Original rsshogi-xla code is licensed under the MIT License (LICENSE).
+
+OpenXLA PJRT C API bindings
+Copyright 2022, 2023 The OpenXLA Authors.
+
+The Rust declarations in src/pjrt/sys.rs were generated with bindgen from
+OpenXLA's PJRT C API headers at commit f376e33a2b0759b7922641c3953ecf0ecb034359.
+These generated Rust declarations are distributed under the Apache License,
+Version 2.0 (LICENSE-APACHE).

@@ -47,7 +47,7 @@ use rsshogi_xla::board::attack_tables::{DIRECTION_CLASS_COUNT, direction_class};
 
 ### `LegalMoves` 構造体
 
-```rust
+```rust,ignore
 pub struct LegalMoves {
     pub mask: Tensor,
     pub is_in_check: Tensor,
@@ -61,7 +61,7 @@ pub struct LegalMoves {
 
 ### `generate_legal_all` 関数
 
-```rust
+```rust,ignore
 pub fn generate_legal_all(
     tables: &AttackTables,
     board: &Tensor,
@@ -81,7 +81,7 @@ pub fn generate_legal_all(
 
 ### `count_legal_all` 関数（合法手の数）
 
-```rust
+```rust,ignore
 pub fn count_legal_all(
     tables: &AttackTables,
     board: &Tensor,
@@ -111,8 +111,8 @@ let hand = builder.parameter(ElementType::S32, &[batch, 2, HandPiece::COUNT as i
 let tables = AttackTables::new(&builder);
 let legal = generate_legal_all(&tables, &board, &hand);
 
-let mlir = builder.build(&[legal.mask, legal.is_in_check]);
 assert_eq!(legal.mask.dims(), &[batch, 2187]);
 assert_eq!(legal.is_in_check.dims(), &[batch]);
+let mlir = builder.build(&[legal.mask, legal.is_in_check]);
 assert!(mlir.contains("module @standalone_movegen"));
 ```

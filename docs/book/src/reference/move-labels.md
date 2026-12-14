@@ -71,13 +71,13 @@ $$\text{label} = \text{class} \times 81 + \text{to\_sq} \quad (\text{label} \in 
 | `17` | `DownRightPromote` | `1377..=1457` | 盤上成り | 右下方向からの成り移動。 |
 | `18` | `Up2LeftPromote` | `1458..=1538` | 盤上成り | 桂馬の左上跳躍（成り）。 |
 | `19` | `Up2RightPromote` | `1539..=1619` | 盤上成り | 桂馬の右上跳躍（成り）。 |
-| `20` | `PawnDrop` | `1620..=1700` | 駒打ち | 歩打ち（`20 + HandPiece::Pawn`）。 |
-| `21` | `LanceDrop` | `1701..=1781` | 駒打ち | 香打ち（`20 + HandPiece::Lance`）。 |
-| `22` | `KnightDrop` | `1862` まで (`1782..=1862`) | 駒打ち | 桂打ち（`20 + HandPiece::Knight`）。 |
-| `23` | `SilverDrop` | `1863..=1943` | 駒打ち | 銀打ち（`20 + HandPiece::Silver`）。 |
-| `24` | `BishopDrop` | `1944..=2024` | 駒打ち | 角打ち（`20 + HandPiece::Bishop`）。 |
-| `25` | `RookDrop` | `2025..=2105` | 駒打ち | 飛打ち（`20 + HandPiece::Rook`）。 |
-| `26` | `GoldDrop` | `2106..=2186` | 駒打ち | 金打ち（`20 + HandPiece::Gold`）。 |
+| `20` | `DropPawn` | `1620..=1700` | 駒打ち | 歩打ち（`20 + HandPiece::PAWN`）。 |
+| `21` | `DropLance` | `1701..=1781` | 駒打ち | 香打ち（`20 + HandPiece::LANCE`）。 |
+| `22` | `DropKnight` | `1782..=1862` | 駒打ち | 桂打ち（`20 + HandPiece::KNIGHT`）。 |
+| `23` | `DropSilver` | `1863..=1943` | 駒打ち | 銀打ち（`20 + HandPiece::SILVER`）。 |
+| `24` | `DropBishop` | `1944..=2024` | 駒打ち | 角打ち（`20 + HandPiece::BISHOP`）。 |
+| `25` | `DropRook` | `2025..=2105` | 駒打ち | 飛打ち（`20 + HandPiece::ROOK`）。 |
+| `26` | `DropGold` | `2106..=2186` | 駒打ち | 金打ち（`20 + HandPiece::GOLD`）。 |
 
 ---
 

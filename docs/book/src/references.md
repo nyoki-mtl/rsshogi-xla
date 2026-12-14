@@ -6,8 +6,8 @@
 
 ## 関連プロジェクト
 
-- **[rsshogi](https://github.com/s4kub0/rsshogi)**
-  `rsshogi-xla` のホスト側参照実装であり、共通の型（`Square`, `Piece`, `Move`, `Position`, `RepetitionState`, `EnteringKingRule`）を提供する Rust 製・高速将棋ルールライブラリ。CPU 上での Qugiy ビットボードアルゴリズムや NNUE 特徴量計算の詳細については `rsshogi` のドキュメントを参照。
+- **[rsshogi](https://github.com/nyoki-mtl/rsshogi)**（マニュアル：<https://nyoki-mtl.github.io/rsshogi/>）
+  `rsshogi-xla` のホスト側参照実装であり、共通の型（`Square`, `Piece`, `Move`, `Position`, `MoveLabel`, `RepetitionState`, `EnteringKingRule`）を提供する Rust 製将棋コアライブラリ。CPU 上でのビットボードアルゴリズムや棋譜・定跡仕様の詳細については `rsshogi` のドキュメントを参照。
 
 ---
 
@@ -17,8 +17,8 @@
   `rsshogi-xla` の `stablehlo` モジュールが出力する高水準テンソル演算セットの公式仕様書。`dot_general`, `gather`, `scatter`, `reduce` などのセマンティクスと型規則が定義されている。
 - **[PJRT: Uniform Device API for OpenXLA](https://openxla.org/xla/pjrt)**
   OpenXLA が採用しているデバイスプラグイン C API（`pjrt_c_api.h`）のアーキテクチャ解説。
-- **[pjrt-sys (crates.io)](https://crates.io/crates/pjrt-sys)**
-  `rsshogi-xla` が PJRT C API 構造体バインディングとして利用している Rust クレート。
+- **[openxla/xla (`pjrt_c_api.h`)](https://github.com/openxla/xla/blob/main/xla/pjrt/c/pjrt_c_api.h)**
+  `rsshogi-xla` の `src/pjrt/sys.rs` を `scripts/generate_pjrt_bindings.sh`（`bindgen`）で生成する際の入力となる公式 PJRT C API ヘッダ。
 
 ---
 

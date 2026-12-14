@@ -69,6 +69,16 @@ fn compaction_matches_host_order() {
         assert!(parent[expected.len()..].iter().all(|&p| p == expected[0].0));
         assert!(label[expected.len()..].iter().all(|&l| l == expected[0].1));
     }
+
+    // 全行が合法手ゼロでも無効スロットの parent / label は範囲内に収まる。
+    let empty = vec![false; B * LABELS];
+    let buffer = client.buffer_from_host(&empty, &[B as i64, LABELS as i64]).unwrap();
+    let outputs = executable.execute(&[&buffer]).unwrap();
+    assert_eq!(outputs[0].to_host::<i32>().unwrap(), vec![B as i32]);
+    assert_eq!(outputs[1].to_host::<i32>().unwrap(), vec![0]);
+    assert!(outputs[2].to_host::<i32>().unwrap().iter().all(|&p| p == 0));
+    assert!(outputs[3].to_host::<i32>().unwrap().iter().all(|&l| l == 0));
+    assert!(outputs[4].to_host::<bool>().unwrap().iter().all(|&v| !v));
 }
 
 #[test]
