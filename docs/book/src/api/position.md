@@ -114,12 +114,13 @@ assert_eq!(norm.board[4 * 9], 24);
 | `from_normalized` | `pub fn from_normalized(&self, board: &Tensor, hand: &Tensor, side_to_move: &Tensor, game_ply: &Tensor) -> PositionBatch` | 正規化された盤面・持ち駒・手番・手数テンソルから、`ply = 0` の初期 `PositionBatch` を作成する。 |
 | `apply_move` | `pub fn apply_move(&self, position: &PositionBatch, label: &Tensor) -> PositionBatch` | 行動ラベル `label`（`S32 [B]`）を適用し、手番を反転して合法手と規則判定を更新した次の `PositionBatch` を返す。 |
 | `repetition_state_with_distance` | `pub fn repetition_state_with_distance(&self, position: &PositionBatch, depth: &Tensor) -> (Tensor, Tensor)` | 各バッチ要素について `depth`（`S32 [B]`）手以内で最も近い同一盤面の反復分類（`S32 [B]`）と手数差（`S32 [B]`）を返す。 |
+| `native_legal_move_order` | `pub fn native_legal_move_order(&self, position: &PositionBatch, labels: &Tensor) -> Tensor` | 合法手ラベル `labels`（`S32 [B, K]`）から、`rsshogi::movegen::generate_legal_all` と同じ昇順になる整列キー（`S32 [B, K]`）を返す。 |
 
 ### 各メソッドの詳細と契約
 
 #### `PositionGraph::new`
 
-```rust
+```rust,ignore
 pub fn new(
     builder: &Builder,
     entering_king_rule: EnteringKingRule,
@@ -132,7 +133,7 @@ pub fn new(
 
 #### `PositionGraph::apply_move`
 
-```rust
+```rust,ignore
 pub fn apply_move(&self, position: &PositionBatch, label: &Tensor) -> PositionBatch
 ```
 
@@ -141,7 +142,7 @@ pub fn apply_move(&self, position: &PositionBatch, label: &Tensor) -> PositionBa
 
 #### `PositionGraph::repetition_state_with_distance`
 
-```rust
+```rust,ignore
 pub fn repetition_state_with_distance(
     &self,
     position: &PositionBatch,
@@ -155,11 +156,23 @@ pub fn repetition_state_with_distance(
   - `kind`（`S32 [B]`）：一致が見つかった場合は、持ち駒が等しければ連続王手に応じた `Win`（`1`）/ `Lose`（`2`）/ `Draw`（`3`）、持ち駒に優劣があれば `Superior`（`4`）/ `Inferior`（`5`）を返す（出現回数が 4 回未満でも返す）。`depth` 以内に一致がなければ `RepetitionState::None`（`0`）を返す。
   - `distance`（`S32 [B]`）：一致した過去局面までの手数差（`4, 6, 8, ...`）。一致がなければ `0` を返す。
 
+#### `PositionGraph::native_legal_move_order`
+
+```rust,ignore
+pub fn native_legal_move_order(&self, position: &PositionBatch, labels: &Tensor) -> Tensor
+```
+
+合法手ラベル `labels`（`S32 [B, K]`）に対し、ホスト側の `rsshogi::movegen::generate_legal_all` の生成順と同じ昇順を与える整列キー（`S32 [B, K]`）を返す。
+上位の探索エンジンがデバイス上で合法手や方策確率を `Tensor::sort_unstable_by_key` などで並べ替え、CPU 側の探索と同順位のタイブレークを再現したいときに使用する。
+
+- **順序の規則**：盤上の移動は「駒種（歩〜龍）→ 絶対座標の移動元マス → 絶対座標の移動先マス → 成り優先（成り → 不成）」の順に並び、駒打ちは盤上の手の後に「駒種（歩、香、桂、銀、金、角、飛）→ 絶対座標の移動先マス」の順で並ぶ。
+- **パディング**：負の値（`-1` などの未設定スロット）には `i32::MAX` を返すため、昇順ソートの末尾に集まる。
+
 ---
 
 ## `flip`（盤面と持ち駒の手番反転）
 
-```rust
+```rust,ignore
 pub fn flip(board: &Tensor, hand: &Tensor) -> (Tensor, Tensor)
 ```
 

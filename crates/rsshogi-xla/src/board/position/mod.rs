@@ -262,6 +262,7 @@ impl PositionGraph {
     ///
     /// label は `S32 [B]` の MoveLabel の raw 値で、各バッチの合法手でなければならない。
     /// 合法でない手や、履歴の容量を超える手の結果は使えない（[履歴の容量](self#履歴の容量)）。
+    /// 手数上限（`rsshogi::types::Ply::MAX` を含む）は利用側が管理し、上限に達した局面は適用対象から外す。
     pub fn apply_move(&self, position: &PositionBatch, label: &Tensor) -> PositionBatch {
         let builder = &self.builder;
         let batch = position.board.dims()[0];

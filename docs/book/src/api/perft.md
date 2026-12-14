@@ -30,7 +30,7 @@ use rsshogi_xla::board::perft::{
 
 ## 使い方
 
-```rust
+```rust,no_run
 use rsshogi::board::Position;
 use rsshogi_xla::board::perft::{Perft, PerftConfig, PerftReference};
 use rsshogi_xla::pjrt::Plugin;
@@ -41,6 +41,7 @@ let perft = Perft::new(&client, &config)?;
 let startpos = PerftReference::find("startpos").unwrap();
 let run = perft.run(&client, &Position::from_sfen(startpos.sfen)?, 5)?;
 assert_eq!(Some(run.nodes), startpos.nodes_at(5));
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 `examples/perft.rs` は、同じ駆動部で複数の局面と depth を数え、時間と葉の数を表示する。
@@ -68,10 +69,9 @@ depth d の perft では、depth d − 2 の段に対してこの module を使�
 
 ### 展開の大きさ
 
-TPU v5e1 では、C を大きくすると合法手生成の `[C, 81, 81]` の中間値が高速なメモリに収まらず、子 1 局面あたりの時間が長くなる。
-startpos の d6 は、C = 1,024（B 128）で 4.79 秒、C = 4,096（B 512）で 5.30 秒、C = 16,384（B 2,048）で 7.75 秒だった。
-F は C によらず 262,144 とした。
-これらは count が子の合法手マスクを作って数えていた版の値で、`count_legal_all` で数える版では C = 1,024 で 3.95 秒だった。
+Colab TPU v5e1（`libtpu 0.0.21.1`）での実測では、C を大きくすると合法手生成の `[C, 81, 81]` の中間値が高速なメモリに収まらず、子 1 局面あたりの時間が長くなった。
+startpos の d6 は、C = 1,024（B 128）で 4.79 秒、C = 4,096（B 512）で 5.30 秒、C = 16,384（B 2,048）で 7.75 秒だった（F はいずれも 262,144、count が子の合法手マスクを作って数えていた版での測定）。
+`count_legal_all` で数える現行方式では、同じ v5e1 環境・C = 1,024 で 3.95 秒（約 138.6 M nodes/s）だった。
 
 ### 制約
 
@@ -83,7 +83,7 @@ F は C によらず 262,144 とした。
 
 ## `compact_legal_moves`
 
-```rust
+```rust,ignore
 pub fn compact_legal_moves(mask: &Tensor, capacity: i64) -> CompactedMoves
 ```
 

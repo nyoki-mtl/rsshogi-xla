@@ -8,7 +8,7 @@
 
 2187 次元のラベル `label`（`0..2187`）を整数除算と剰余で行動クラス `class`（`0..27`）と移動先マス `to`（`0..81`）に分解する。
 
-```rust
+```rust,ignore
 let classes_per_kind = DIRECTION_CLASS_COUNT as i32; // 10
 let class = label / Square::COUNT as i32;            // label / 81
 let to = label % Square::COUNT as i32;               // label % 81
@@ -41,7 +41,7 @@ flowchart LR
     OnRay & Occupied --> FirstStep --> From
 ```
 
-```rust
+```rust,ignore
 let square = builder.iota(ElementType::S32, &[1, N], 1);
 let sources = self.tables.source_rays.take(&(&direction * Square::COUNT as i32 + &to), 0);
 let rays = sources.dims()[1];
@@ -88,7 +88,7 @@ let at = |sq: &Tensor| square.eq(sq.reshape(&[batch, 1])).select(board, 0).sum(&
 
 盤上移動によって移動先 `to` にあった相手駒 `captured`（`17..=30`）を捕獲した場合、色ビットと成りオフセットを取り除いて手番側の持ち駒に加算する。
 
-```rust
+```rust,ignore
 let promote_offset = i32::from(Piece::PROMOTE_OFFSET); // 8
 let captured_type = &captured - OPPONENT;              // captured - 16
 let base = captured_type
@@ -111,7 +111,7 @@ let own = own_hand(hand) + gain.convert(ElementType::S32) - spend.convert(Elemen
 
 最後に、更新された `(moved_board, moved_hand)` に対して [`board::flip`](../api/position.md#flip盤面と持ち駒の手番反転) を適用し、次の手番（いま着手した側の相手）の視点へ正規化する。
 
-```rust
+```rust,ignore
 pub fn flip(board: &Tensor, hand: &Tensor) -> (Tensor, Tensor) {
     let reversed = board.reverse(&[1]);
     let flipped = reversed.ne(0).select(&reversed ^ OPPONENT, 0);

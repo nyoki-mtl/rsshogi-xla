@@ -6,10 +6,12 @@
 
 ## 4 段階の検証分離
 
+通常の品質チェックの入口はローカルの `make check` であり、GitHub Actions では mdBook のビルドと GitHub Pages への公開（`.github/workflows/docs.yml`）のみを実行する。
+
 | 段階 | 実行コマンド / スクリプト | 検証対象 | PJRT プラグインの要否 |
 | :---: | :--- | :--- | :---: |
-| **1. 静的検査・単体テスト** | `make check` | `cargo fmt`、`cargo clippy`、`cargo test`（単体テスト 16 件・doc-test）、`cargo doc`、および CPU 参照実装 `reference_position` の実行。 | 不要 |
-| **2. CPU PJRT パリティ検証** | `RSSHOGI_XLA_PJRT_PLUGIN=... make check-xla` | CPU PJRT プラグイン（`libpjrt_cpu.so`）上で計算グラフをコンパイル・実行し、ホスト側の `rsshogi` と合法手・局面更新・千日手・入玉宣言・乱数対局が完全一致するかを照合（統合テスト 16 件 + `pjrt_connection`）。 | CPU PJRT（`libpjrt_cpu.so`） |
+| **1. 静的検査と単体テスト** | `make check` | 整形、Clippy、単体テスト、doc-test、rustdoc、`reference_position` の実行。 | 不要 |
+| **2. CPU PJRT パリティ検証** | `RSSHOGI_XLA_PJRT_PLUGIN=... XLA_FLAGS=--xla_force_host_platform_device_count=2 make check-xla` | CPU PJRT でグラフを実行し、合法手、局面更新、千日手、入玉宣言、乱数対局、perft を参照実装と照合する。ポータブル実行と `pjrt_connection` も確認する。 | CPU PJRT（`libpjrt_cpu.so`） |
 | **3. 実機 TPU 検証** | `scripts/colab/run_example.sh` | Colab TPU（`libtpu.so`）上でサンプルと検証バイナリを実行し、TPU コンパイラでのビルド・実行と CPU ダイジェストとの一致を確認。 | TPU PJRT（`libtpu.so`） |
 | **4. 実機プロファイリング** | `scripts/colab/profile_example.sh` | サンプルが出力した StableHLO MLIR と入力 JSON を TPU 上の JAX プロファイラにかけ、演算ごとの実行時間と最適化後の HLO を分析。 | TPU PJRT + JAX |
 
@@ -17,15 +19,16 @@
 
 ## PJRT 統合テスト（`crates/rsshogi-xla/tests/`）
 
-`crates/rsshogi-xla/tests/` には、`make check-xla` で実行されるデバイス統合テスト群が配置されている。
+PJRT プラグインで実行する統合テストは `crates/rsshogi-xla/tests/` にあり、`make check-xla` で実行できる。
 
 | テストファイル | テスト件数 | 検証内容 |
 | :--- | :---: | :--- |
-| `movegen.rs` | 2 件 | 特殊局面（打ち歩詰め 2 例、玉で歩を取れる非打ち歩詰め、絶対ピン、両王手、合駒、二歩、行き所のない駒）および乱数対局 64 局の途中局面すべてにおいて、`generate_legal_all` の合法手ラベル集合と `is_in_check` が `rsshogi` と完全一致することを検証。 |
-| `position.rs` | 5 件 | 平手からの乱数対局、千日手が起きやすい対局、入玉宣言の局面（`Point27` および `None`）、連続王手・優等局面・劣等局面の指定手順、および `repetition_state_with_distance` の深さ制限について、毎手の盤面・持ち駒・手番・合法手・王手・千日手状態・入玉宣言可否を `rsshogi` と照合。 |
-| `playout.rs` | 1 件 | `random_playout` による 64 局の乱数対局をデバイス上で実行し、全手の合法性と停止した局面の状態（合法手なし・千日手・入玉宣言・手数上限）をホスト側の `rsshogi` で再生して完全一致することを検証。 |
-| `stablehlo_ops.rs` | 7 件 | `stablehlo` 構築層の算術・比較・縮約・スライス・`gather` / `scatter`・`sort_by_key`・`while_loop` / `fori_loop`・`bf16` 行列積・`bitcast_convert` のデバイス実行結果を検証。 |
-| `pjrt.rs` | 1 件 | PJRT のバッファ転送、実行後の入力バッファ非消費（non-donatable 再利用）などを検証。 |
+| `movegen.rs` | 6 件（うち PJRT 4 件） | 特殊局面（打ち歩詰め、玉で歩を取れる非打ち歩詰め、絶対ピン、両王手、合駒、二歩、行き所のない駒）、乱数対局の途中局面、および `count_legal_all` について、合法手ラベル集合・合法手数・`is_in_check` が `rsshogi` と完全一致することを検証。 |
+| `position.rs` | 7 件 | 平手からの乱数対局、千日手が起きやすい対局、入玉宣言の局面（`Point27` および `None`）、連続王手・優等局面・劣等局面の指定手順、`repetition_state_with_distance` の深さ制限、および `native_legal_move_order` の生成順について、毎手の状態を `rsshogi` と照合。 |
+| `playout.rs` | 2 件 | `random_playout` による乱数対局をデバイス上で実行し、全手の合法性と停止した局面の状態（合法手なし・千日手・入玉宣言・手数上限）をホスト側の `rsshogi` で再生して完全一致することを検証。 |
+| `perft.rs` | 2 件 | `compact_legal_moves` と `Perft::run` をデバイス上で実行し、参照局面の葉の数が `rsshogi` の参照値と一致することを検証。 |
+| `stablehlo_ops.rs` | 12 件 | 算術、比較、縮約、広い整数添字の `gather` / `scatter`、NaN を含む `sort` / `argmax`、ループ、行列積、高精度単項演算、ビット再解釈を検証。 |
+| `pjrt.rs` | 4 件 | 転送、実行後のバッファ再利用、単一デバイスと複数デバイスでの実行、別クライアントや別デバイスの拒否、CPU での動的形状の拒否を検証。 |
 
 ---
 
@@ -57,9 +60,9 @@ PROFILE_SHOW=fusion.3 scripts/colab/profile_example.sh random_playout 256 320 1 
 
 ---
 
-## TPU v6e1 における乱数対局の測定結果
+## TPU v6e1 における乱数対局の測定結果（初期実証時の参考値）
 
-Colab TPU v6e1（`libtpu 0.0.21.1`）と WSL の CPU プラグイン（`libpjrt_cpu.so`）において、平手初期局面から手数上限 320 手・27 点法入玉宣言で乱数対局ループを実行した際の実測値は以下の通りである（コンパイルと初回実行を除いた平均）。
+初期実証（2026-10-10）において、Colab TPU v6e1（`libtpu 0.0.21.1`）と WSL2 の CPU プラグイン（`libpjrt_cpu.so`）上で、平手初期局面から手数上限 320 手・27 点法入玉宣言の乱数対局ループを実行した際の実測値は以下の通りである（コンパイルと初回実行を除いた平均。その後のルールグラフ最適化や `perft` の TPU v5e1 実測については [`board::perft`](../api/perft.md) を参照）。
 
 ### CPU と TPU の行動列ダイジェストの一致
 

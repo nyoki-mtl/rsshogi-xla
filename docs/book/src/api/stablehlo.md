@@ -5,7 +5,8 @@
 
 ```rust
 use rsshogi_xla::stablehlo::{
-    Builder, ElementType, HostElement, IntoOperand, Literal, ReduceOp, Tensor, TensorType,
+    Builder, DotPrecision, ElementType, HostElement, IntoOperand, Literal, ReduceOp, Tensor,
+    TensorType,
 };
 ```
 
@@ -16,6 +17,7 @@ use rsshogi_xla::stablehlo::{
 | 識別子 | 種別 | 役割 |
 | :--- | :--- | :--- |
 | [`ElementType`](#elementtype要素型) | `enum` | テンソル要素のプリミティブ型（`Pred`, `S8`, `S32`, `S64`, `U8`, `U32`, `U64`, `Bf16`, `F32`）。 |
+| [`DotPrecision`](#dotprecision行列積の精度設定) | `enum` | `Tensor::dot_general_with_precision` で両入力に指定する StableHLO の精度設定（`Default`, `High`, `Highest`）。 |
 | [`TensorType`](#tensortype要素型と静的形状) | `struct` | `ElementType` と静的な次元配列 `Vec<i64>` の組。`Display` で `tensor<2x3xi32>` 形式を出力する。 |
 | [`Literal`](#literalスカラー定数値) / [`IntoOperand`](#literalスカラー定数値) | `enum` / `trait` | 二項演算や `select` のオペランドに `Tensor` と Rust スカラー値（`i32`, `u32`, `i64`, `bool`, `f32`）を混在させるための型変換機構。 |
 | [`HostElement`](#hostelementホスト配列からの定数生成) | `trait` | `Builder::constant` でリトルエンディアンの 16 進バイト列定数へ変換できる Rust 型（`i8`, `i32`, `i64`, `u8`, `u32`, `u64`, `f32`）。 |
@@ -38,6 +40,18 @@ use rsshogi_xla::stablehlo::{
 | `ElementType::U64` | `ui64` | `UNSIGNED` | `64` | `false` | `u64` |
 | `ElementType::Bf16` | `bf16` | `FLOAT` | `16` | `true` | （グラフ内で `convert` して使用） |
 | `ElementType::F32` | `f32` | `FLOAT` | `32` | `true` | `f32` |
+
+---
+
+## `DotPrecision`（行列積の精度設定）
+
+`Tensor::dot_general_with_precision` で `precision_config` 属性として両入力に指定する精度レベルである。実際の計算方法（たとえば TPU の MXU での分割積和回数）はバックエンドが決定する。
+
+| バリアント | MLIR 表記 | 説明 |
+| :--- | :---: | :--- |
+| `DotPrecision::Default`（既定） | `DEFAULT` | バックエンド既定の精度。`Tensor::dot_general` と同等。 |
+| `DotPrecision::High` | `HIGH` | 高精度を要求する。 |
+| `DotPrecision::Highest` | `HIGHEST` | バックエンドが提供する最高精度を要求する（F32 推論での CPU / CUDA との数値パリティ確認などに使用）。 |
 
 ---
 
@@ -104,11 +118,11 @@ use rsshogi_xla::stablehlo::{
 | カテゴリ | メソッド・演算子 |
 | :--- | :--- |
 | [基本属性](#基本属性と型変換) | `ty()`, `dims()`, `element()`, `builder()`, `convert()`, `bitcast_convert()` |
-| [算術・ビット・単項演算](#算術ビット単項演算) | `+`, `-`, `*`, `/`, `%`, `&`, `\|`, `^`, `!` (`Not`), `-` (`Neg`), `shl()`, `shr()`, `abs()`, `log()`, `log_plus_one()`, `exp()`, `sqrt()`, `rsqrt()`, `tanh()`, `logistic()` |
+| [算術・ビット・単項演算](#算術ビット単項演算) | `+`, `-`, `*`, `/`, `%`, `&`, `\|`, `^`, `!` (`Not`), `-` (`Neg`), `shl()`, `shr()`, `abs()`, `log()`, `log_plus_one()`, `log_plus_one_highest_accuracy()`, `exp()`, `exp_highest_accuracy()`, `sqrt()`, `rsqrt()`, `tanh()`, `tanh_highest_accuracy()`, `logistic()` |
 | [比較と条件選択](#比較と条件選択) | `eq()`, `ne()`, `lt()`, `le()`, `gt()`, `ge()`, `max()`, `min()`, `select()` |
 | [ブロードキャストと形状操作](#ブロードキャストと形状操作) | `broadcast_to()`, `broadcast_in_dim()`, `reshape()`, `transpose()`, `reverse()`, `slice()`, `slice_axis()`, `dynamic_slice()`, `dynamic_update_slice()`, `Tensor::concat()` |
-| [縮約と行列積](#縮約と行列積) | `reduce()`, `sum()`, `any()`, `all()`, `reduce_max()`, `reduce_min()`, `argmax()`, `dot_general()` |
-| [Gather / Scatter / Sort](#gather--scatter--sort) | `take()`, `take_along_last()`, `take_rows()`, `scatter_rows()`, `Tensor::sort_by_key()` |
+| [縮約と行列積](#縮約と行列積) | `reduce()`, `sum()`, `any()`, `all()`, `reduce_max()`, `reduce_min()`, `argmax()`, `dot_general()`, `dot_general_with_precision()` |
+| [Gather / Scatter / Sort](#gather--scatter--sort) | `take()`, `take_along_last()`, `take_rows()`, `scatter_rows()`, `Tensor::sort_by_key()`, `Tensor::sort_unstable_by_key()` |
 
 ### 基本属性と型変換
 
@@ -134,9 +148,11 @@ use rsshogi_xla::stablehlo::{
 | `shl(rhs)` / `shr(rhs)` | `shift_left` / `shift_right_logical` | 左シフトおよび論理右シフト。 |
 | `abs()` | `abs` | 絶対値。 |
 | `log()` / `log_plus_one()` | `log` / `log_plus_one` | 自然対数 $\ln(x)$ および $\ln(1 + x)$。 |
-| `exp()` | `exponential` | 指数関数 $e^x$。 |
+| `log_plus_one_highest_accuracy()` | `log_plus_one`（`HIGHEST`） | バックエンドに最高の結果精度（`result_accuracy = #stablehlo.result_accuracy<mode = #stablehlo.result_accuracy_mode<HIGHEST>>`）を要求する $\ln(1 + x)$。 |
+| `exp()` / `exp_highest_accuracy()` | `exponential` | 指数関数 $e^x$（`_highest_accuracy` は最高精度を要求）。 |
 | `sqrt()` / `rsqrt()` | `sqrt` / `rsqrt` | 平方根 $\sqrt{x}$ および逆平方根 $1/\sqrt{x}$。 |
-| `tanh()` / `logistic()` | `tanh` / `logistic` | 双曲線正接 $\tanh(x)$ およびシグモイド関数 $1/(1 + e^{-x})$。 |
+| `tanh()` / `tanh_highest_accuracy()` | `tanh` | 双曲線正接 $\tanh(x)$（`_highest_accuracy` は最高精度を要求）。 |
+| `logistic()` | `logistic` | シグモイド関数 $1/(1 + e^{-x})$。 |
 
 ### 比較と条件選択
 
@@ -167,8 +183,9 @@ use rsshogi_xla::stablehlo::{
 | :--- | :--- | :--- |
 | `reduce` | `pub fn reduce(&self, dimensions: &[i64], op: ReduceOp) -> Tensor` | 指定した次元群を `op` で畳み込み、それらの次元を取り除いたテンソルを返す。 |
 | `sum`, `any`, `all`, `reduce_max`, `reduce_min` | `pub fn sum(&self, dimensions: &[i64]) -> Tensor`（他も同様） | それぞれ `ReduceOp::Add`, `Or`, `And`, `Max`, `Min` による `reduce` の短縮メソッド。 |
-| `argmax` | `pub fn argmax(&self, axis: usize) -> Tensor` | `axis` に沿って最大値をとる最小のインデックスを `ElementType::S32` で返す。`reduce_max` と比較した後、`iota` と `reduce_min` を組み合わせてタイブレーク（最小添字優先）を保証する。 |
-| `dot_general` | `pub fn dot_general(&self, rhs: &Tensor, batch: (&[i64], &[i64]), contract: (&[i64], &[i64]), result_element: ElementType) -> Tensor` | 一般化行列積（`stablehlo.dot_general`）。出力の次元は `[バッチ次元..., self の自由次元..., rhs の自由次元...]` の順に並ぶ。`bf16` 入力・`f32` 出力（`ElementType::F32`）を指定することで TPU の MXU（Matrix Multiply Unit）を活用した高速積和演算を行える。 |
+| `argmax` | `pub fn argmax(&self, axis: usize) -> Tensor` | `axis` に沿って最大値をとる最小の添字を `S32` で返す。浮動小数点では `-0.0` と `+0.0` を同値とし、それ以外は NaN を含む IEEE 754 の全順序で比較する。 |
+| `dot_general` | `pub fn dot_general(&self, rhs: &Tensor, batch: (&[i64], &[i64]), contract: (&[i64], &[i64]), result_element: ElementType) -> Tensor` | 一般化行列積（`stablehlo.dot_general`、精度は `DotPrecision::Default`）。出力の次元は `[バッチ次元..., self の自由次元..., rhs の自由次元...]` の順に並ぶ。`bf16` 入力・`f32` 出力（`ElementType::F32`）を指定することで TPU の MXU（Matrix Multiply Unit）を活用した高速積和演算を行える。 |
+| `dot_general_with_precision` | `pub fn dot_general_with_precision(&self, rhs: &Tensor, batch: (&[i64], &[i64]), contract: (&[i64], &[i64]), result_element: ElementType, precision: DotPrecision) -> Tensor` | `DotPrecision` で両入力の `precision_config` を明示した一般化行列積。`DotPrecision::Default` 以外のときに `precision_config` 属性を出力する。 |
 
 ### Gather / Scatter / Sort
 
@@ -176,6 +193,7 @@ use rsshogi_xla::stablehlo::{
 | :--- | :--- | :--- |
 | `take` | `pub fn take(&self, indices: &Tensor, axis: usize) -> Tensor` | NumPy の `np.take` 相当。`axis` 番目の次元から `indices` の位置を取り出し、形状 `self.dims[..axis] + indices.dims + self.dims[axis + 1..]` のテンソルを返す。 |
 | `take_along_last` | `pub fn take_along_last(&self, indices: &Tensor) -> Tensor` | `self`（`[..., n]`）の最後の次元から、先頭次元ごとに異なる位置 `indices`（`[..., k]`）を取り出し、形状 `[..., k]` を返す。配列を 1 次元に平坦化せず多次元座標で `stablehlo.gather` を発行する。 |
-| `take_rows` | `pub fn take_rows(&self, index: &Tensor) -> Tensor` | `[B, N, ...]` から、バッチ要素ごとに第 1 軸の `index`（`[B]`）番目の行を取り出して `[B, ...]` を返す。 |
-| `scatter_rows` | `pub fn scatter_rows(&self, index: &Tensor, rows: &Tensor) -> Tensor` | `take_rows` の逆操作。`[B, N, ...]` のバッチ要素ごとの `index`（`[B]`）番目の行へ `rows`（`[B, ...]`）を上書きしたテンソルを返す。`indices_are_sorted = true, unique_indices = true` の行単位 `stablehlo.scatter` を発行するため、TPU 上でレイアウト変換コピーを起こさず高速に動作する。 |
+| `take_rows` | `pub fn take_rows(&self, index: &Tensor) -> Tensor` | `[B, N, ...]` からバッチごとに整数添字 `index`（`[B]`）の行を取り出し、`[B, ...]` を返す。範囲外の添字は端の行へ丸める。 |
+| `scatter_rows` | `pub fn scatter_rows(&self, index: &Tensor, rows: &Tensor) -> Tensor` | `[B, N, ...]` のバッチごとに整数添字 `index`（`[B]`）の行を `rows`（`[B, ...]`）で上書きする。範囲外の添字では更新を行わない。 |
 | `Tensor::sort_by_key` | `pub fn sort_by_key(keys: &Tensor, values: &[&Tensor], axis: usize) -> Vec<Tensor>` | `keys` の `axis` 番目の次元を昇順に安定ソート（`is_stable = true`）し、`values` も同じ並び順で並べ替えた `[sorted_keys, sorted_values...]` を返す。 |
+| `Tensor::sort_unstable_by_key` | `pub fn sort_unstable_by_key(keys: &Tensor, values: &[&Tensor], axis: usize) -> Vec<Tensor>` | `keys` の `axis` 番目の次元を昇順に不安定ソート（`is_stable = false`）し、`values` も同じ並び順で並べ替えた `[sorted_keys, sorted_values...]` を返す。キーが一意である場合（`native_legal_move_order` の整列キーなど）に高速化できる。 |

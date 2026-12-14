@@ -306,8 +306,10 @@ pub struct Builder {
 impl Builder {
     /// 空の main 関数を持つ module を作る。name は module の名前に使う。
     pub fn new(name: &str) -> Self {
+        let valid_start =
+            name.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_');
         assert!(
-            name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            valid_start && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
             "module name must be an identifier: {name}"
         );
         let state = State {
@@ -389,6 +391,7 @@ impl Builder {
         cond: impl FnOnce(&[Tensor]) -> Tensor,
         body: impl FnOnce(&[Tensor]) -> Vec<Tensor>,
     ) -> Vec<Tensor> {
+        assert!(!init.is_empty(), "while_loop requires at least one state tensor");
         let types = init.iter().map(|tensor| tensor.ty.clone()).collect::<Vec<_>>();
         let cond_region = self.region(&types, |args| {
             let predicate = cond(args);
@@ -551,6 +554,23 @@ impl Builder {
 
     /// 引数を持つ領域を組み立て、generic 形式のテキストを返す。
     fn region(&self, arg_types: &[TensorType], f: impl FnOnce(&[Tensor]) -> Vec<Tensor>) -> String {
+        struct RegionGuard {
+            state: Rc<RefCell<State>>,
+            id: usize,
+            committed: bool,
+        }
+
+        impl Drop for RegionGuard {
+            fn drop(&mut self) {
+                if !self.committed {
+                    let mut state = self.state.borrow_mut();
+                    if state.blocks.last().is_some_and(|block| block.id == self.id) {
+                        state.blocks.pop();
+                    }
+                }
+            }
+        }
+
         let id = {
             let mut state = self.state.borrow_mut();
             let id = state.next_block;
@@ -558,6 +578,7 @@ impl Builder {
             state.blocks.push(Block { id, lines: Vec::new() });
             id
         };
+        let mut guard = RegionGuard { state: Rc::clone(&self.state), id, committed: false };
         let args = arg_types
             .iter()
             .enumerate()
@@ -575,6 +596,7 @@ impl Builder {
         let names = results.iter().map(|tensor| &*tensor.name).collect::<Vec<_>>().join(", ");
         let types = join_types(results.iter().map(|tensor| &tensor.ty));
         self.push_line(format!("\"stablehlo.return\"({names}) : ({types}) -> ()"));
+        guard.committed = true;
         let block = self.state.borrow_mut().blocks.pop().expect("region block");
         assert_eq!(block.id, id, "unbalanced region construction");
         let header = args
@@ -693,6 +715,22 @@ impl Tensor {
     /// 各次元を結果の dims 番目の次元へ対応させてブロードキャストする。
     pub fn broadcast_in_dim(&self, target: &[i64], dims: &[i64]) -> Tensor {
         assert_eq!(dims.len(), self.dims().len(), "broadcast dimensions must match the rank");
+        let mut seen = vec![false; target.len()];
+        for (src_axis, &dst_axis) in dims.iter().enumerate() {
+            assert!(
+                dst_axis >= 0 && (dst_axis as usize) < target.len(),
+                "broadcast dimension {dst_axis} out of range for {target:?}"
+            );
+            let dst = dst_axis as usize;
+            assert!(!seen[dst], "duplicate broadcast dimension {dst_axis}");
+            seen[dst] = true;
+            let src_dim = self.dims()[src_axis];
+            let dst_dim = target[dst];
+            assert!(
+                src_dim == dst_dim || src_dim == 1,
+                "cannot broadcast dim {src_dim} to {dst_dim} at target axis {dst}"
+            );
+        }
         let ty = TensorType::new(self.ty.element, target);
         let attr = format!("{{broadcast_dimensions = {}}}", i64_array(dims));
         self.builder.op("stablehlo.broadcast_in_dim", &[self], &attr, ty)
@@ -724,13 +762,16 @@ impl Tensor {
     }
 
     fn compare(&self, rhs: &Tensor, direction: &str) -> Tensor {
+        self.compare_with_type(rhs, direction, self.ty.element.compare_type())
+    }
+
+    fn compare_with_type(&self, rhs: &Tensor, direction: &str, compare_type: &str) -> Tensor {
         assert_eq!(self.ty.element, rhs.ty.element, "element type mismatch in compare");
         let dims = broadcast_dims(self.dims(), rhs.dims());
         let lhs = self.broadcast_to(&dims);
         let rhs = rhs.broadcast_to(&dims);
         let attr = format!(
-            "{{comparison_direction = #stablehlo<comparison_direction {direction}>, compare_type = #stablehlo<comparison_type {}>}}",
-            self.ty.element.compare_type()
+            "{{comparison_direction = #stablehlo<comparison_direction {direction}>, compare_type = #stablehlo<comparison_type {compare_type}>}}"
         );
         self.builder.op(
             "stablehlo.compare",
@@ -738,6 +779,12 @@ impl Tensor {
             &attr,
             lhs.ty.with_element(ElementType::Pred),
         )
+    }
+
+    fn compare_total_order(&self, rhs: &Tensor, direction: &str) -> Tensor {
+        let compare_type =
+            if self.ty.element.is_float() { "TOTALORDER" } else { self.ty.element.compare_type() };
+        self.compare_with_type(rhs, direction, compare_type)
     }
 
     /// 要素ごとの等号比較。
@@ -958,6 +1005,16 @@ impl Tensor {
     /// axis 番目の次元で連結する。
     pub fn concat(tensors: &[Tensor], axis: usize) -> Tensor {
         let first = tensors.first().expect("concat of no tensors");
+        assert!(axis < first.dims().len(), "concat axis {axis} out of range");
+        for tensor in &tensors[1..] {
+            assert_eq!(tensor.ty.element, first.ty.element, "concat element type mismatch");
+            assert_eq!(tensor.dims().len(), first.dims().len(), "concat rank mismatch");
+            for (dim_index, (&lhs, &rhs)) in first.dims().iter().zip(tensor.dims()).enumerate() {
+                if dim_index != axis {
+                    assert_eq!(lhs, rhs, "concat dim mismatch on axis {dim_index}");
+                }
+            }
+        }
         let mut dims = first.dims().to_vec();
         dims[axis] = tensors.iter().map(|tensor| tensor.dims()[axis]).sum();
         let ty = TensorType::new(first.ty.element, &dims);
@@ -971,6 +1028,9 @@ impl Tensor {
         let init = match (op, self.ty.element) {
             (ReduceOp::Add | ReduceOp::Or | ReduceOp::Xor, _) => self.scalar_like(0),
             (ReduceOp::And, ElementType::Pred) => self.scalar_like(1),
+            (ReduceOp::And | ReduceOp::Min, ElementType::U64) => {
+                self.builder.constant(&[u64::MAX], &[])
+            }
             (ReduceOp::And, element @ (ElementType::U8 | ElementType::U32)) => {
                 self.scalar_like(integer_bound(element, true))
             }
@@ -1019,14 +1079,50 @@ impl Tensor {
     }
 
     /// axis に沿った最大値の最小の添字を S32 で返す。
+    ///
+    /// 浮動小数点型では `-0.0` と `+0.0` を同値とし、それ以外は IEEE 754 の全順序で比較する。
     pub fn argmax(&self, axis: usize) -> Tensor {
-        let max = self.reduce_max(&[axis as i64]);
-        let mut kept = (0..self.dims().len() as i64).collect::<Vec<_>>();
-        kept.remove(axis);
-        let max = max.broadcast_in_dim(self.dims(), &kept);
+        assert!(axis < self.dims().len(), "argmax axis {axis} out of range");
+        assert!(self.dims()[axis] > 0, "argmax on empty axis {axis}");
+        let bound = i32::try_from(self.dims()[axis]).expect("argmax axis exceeds S32 index range");
         let index = self.builder.iota(ElementType::S32, self.dims(), axis);
-        let bound = self.dims()[axis] as i32;
-        self.eq(&max).select(&index, bound).reduce_min(&[axis as i64])
+        if !self.ty.element.is_float() {
+            let max = self.reduce_max(&[axis as i64]);
+            let mut kept = (0..self.dims().len() as i64).collect::<Vec<_>>();
+            kept.remove(axis);
+            let max = max.broadcast_in_dim(self.dims(), &kept);
+            return self.eq(&max).select(&index, bound).reduce_min(&[axis as i64]);
+        }
+        let zero = self.scalar_like(0.0f32);
+        let values = self.eq(&zero).select(&zero, self);
+        let init_idx = self.builder.scalar(ElementType::S32, bound);
+        let mut dims = self.dims().to_vec();
+        dims.remove(axis);
+        let val_ty = TensorType::new(self.ty.element, &dims);
+        let idx_ty = TensorType::new(ElementType::S32, &dims);
+        let val_scalar = TensorType::new(self.ty.element, &[]);
+        let idx_scalar = TensorType::new(ElementType::S32, &[]);
+        let region = self.builder.region(
+            &[val_scalar.clone(), idx_scalar.clone(), val_scalar, idx_scalar],
+            |args| {
+                let (lhs_val, lhs_idx, rhs_val, rhs_idx) = (&args[0], &args[1], &args[2], &args[3]);
+                let gt = lhs_val.compare_total_order(rhs_val, "GT");
+                let eq = lhs_val.compare_total_order(rhs_val, "EQ");
+                // 初期値の添字 bound は、どの実要素よりも優先度が低い。
+                let take_lhs =
+                    lhs_idx.lt(bound) & (rhs_idx.eq(bound) | gt | (eq & lhs_idx.lt(rhs_idx)));
+                vec![take_lhs.select(lhs_val, rhs_val), take_lhs.select(lhs_idx, rhs_idx)]
+            },
+        );
+        let attr = format!("{{dimensions = {}}}", i64_array(&[axis as i64]));
+        let mut results = self.builder.multi_op(
+            "stablehlo.reduce",
+            &[&values, &index, &zero, &init_idx],
+            &[region],
+            &attr,
+            &[val_ty, idx_ty],
+        );
+        results.swap_remove(1)
     }
 
     /// 一般の行列積。
@@ -1081,23 +1177,82 @@ impl Tensor {
         self.builder.op("stablehlo.dot_general", &[self, rhs], &attr, ty)
     }
 
+    fn validate_index(indices: &Tensor, axis_len: i64) {
+        assert!(
+            matches!(
+                indices.ty.element,
+                ElementType::S8
+                    | ElementType::U8
+                    | ElementType::S32
+                    | ElementType::S64
+                    | ElementType::U32
+                    | ElementType::U64
+            ),
+            "index must be an integer type, got {:?}",
+            indices.ty.element,
+        );
+        assert!(i32::try_from(axis_len).is_ok(), "axis exceeds S32 index range");
+    }
+
+    fn clamp_gather_index(indices: &Tensor, axis_len: i64) -> Tensor {
+        match indices.ty.element {
+            ElementType::S8 | ElementType::U8 | ElementType::S32 => {
+                indices.convert(ElementType::S32)
+            }
+            ElementType::S64 => {
+                let max_idx = (axis_len - 1).max(0);
+                indices.max(0i64).min(max_idx).convert(ElementType::S32)
+            }
+            ElementType::U32 | ElementType::U64 => {
+                let max_idx = (axis_len - 1).max(0);
+                indices.min(max_idx).convert(ElementType::S32)
+            }
+            other => panic!("gather index must be an integer type, got {other:?}"),
+        }
+    }
+
+    fn checked_scatter_index(index: &Tensor, axis_len: i64) -> Tensor {
+        match index.ty.element {
+            ElementType::S8 | ElementType::U8 | ElementType::S32 => index.convert(ElementType::S32),
+            ElementType::S64 => {
+                let in_bounds = index.ge(0i64) & index.lt(axis_len);
+                in_bounds.select(index.convert(ElementType::S32), axis_len as i32)
+            }
+            ElementType::U32 | ElementType::U64 => {
+                let in_bounds = index.lt(axis_len);
+                in_bounds.select(index.convert(ElementType::S32), axis_len as i32)
+            }
+            other => panic!("scatter index must be an integer type, got {other:?}"),
+        }
+    }
+
     /// axis 番目の次元から indices の位置を取り出す（NumPy の take）。
     ///
     /// 結果の形状は self.dims[..axis] + indices.dims + self.dims[axis + 1..] になる。
     /// 範囲外の添字は範囲内へ丸められる。
     pub fn take(&self, indices: &Tensor, axis: usize) -> Tensor {
         let rank = self.dims().len();
+        assert!(axis < rank, "take axis {axis} out of range");
+        Self::validate_index(indices, self.dims()[axis]);
         let index_rank = indices.dims().len();
         let mut dims = self.dims()[..axis].to_vec();
         dims.extend_from_slice(indices.dims());
         dims.extend_from_slice(&self.dims()[axis + 1..]);
+        if self.dims()[axis] == 0 {
+            assert_eq!(
+                indices.ty.element_count(),
+                0,
+                "cannot take non-empty indices from empty axis {axis}"
+            );
+            return self.builder.fill(self.ty.element, &dims, 0);
+        }
         let offset_dims = (0..axis)
             .chain(axis + index_rank..index_rank + rank - 1)
             .map(|dim| dim as i64)
             .collect::<Vec<_>>();
         let mut slice_sizes = self.dims().to_vec();
         slice_sizes[axis] = 1;
-        let indices = indices.convert(ElementType::S32);
+        let indices = Self::clamp_gather_index(indices, self.dims()[axis]);
         let attr = format!(
             "{{dimension_numbers = #stablehlo.gather<offset_dims = {}, collapsed_slice_dims = [{axis}], start_index_map = [{axis}], index_vector_dim = {index_rank}>, indices_are_sorted = false, slice_sizes = {}}}",
             int_list(&offset_dims),
@@ -1114,8 +1269,25 @@ impl Tensor {
     /// 範囲外の添字は範囲内へ丸められる。
     pub fn take_along_last(&self, indices: &Tensor) -> Tensor {
         let rank = self.dims().len();
+        assert!(rank > 0, "take_along_last needs a last axis");
         assert_eq!(rank, indices.dims().len(), "take_along_last needs equal ranks");
         assert_eq!(self.dims()[..rank - 1], indices.dims()[..rank - 1], "leading dims differ");
+        Self::validate_index(indices, self.dims()[rank - 1]);
+        assert!(
+            self.dims()[..rank - 1].iter().all(|&dim| i32::try_from(dim).is_ok()),
+            "leading dimension exceeds S32 index range"
+        );
+        if self.dims()[rank - 1] == 0 {
+            assert_eq!(
+                indices.ty.element_count(),
+                0,
+                "cannot take non-empty indices from empty last axis"
+            );
+            return self.builder.fill(self.ty.element, indices.dims(), 0);
+        }
+        if indices.dims().contains(&0) {
+            return self.builder.fill(self.ty.element, indices.dims(), 0);
+        }
         let mut coordinate_dims = indices.dims().to_vec();
         coordinate_dims.push(1);
         let mut coordinates = (0..rank - 1)
@@ -1123,7 +1295,9 @@ impl Tensor {
                 self.builder.iota(ElementType::S32, indices.dims(), dim).reshape(&coordinate_dims)
             })
             .collect::<Vec<_>>();
-        coordinates.push(indices.convert(ElementType::S32).reshape(&coordinate_dims));
+        coordinates.push(
+            Self::clamp_gather_index(indices, self.dims()[rank - 1]).reshape(&coordinate_dims),
+        );
         let coordinates = Tensor::concat(&coordinates, rank);
         let all = (0..rank as i64).collect::<Vec<_>>();
         let attr = format!(
@@ -1141,12 +1315,21 @@ impl Tensor {
     /// index は `[B]` の整数で、範囲外の添字は範囲内へ丸められる。
     pub fn take_rows(&self, index: &Tensor) -> Tensor {
         let dims = self.dims();
+        assert!(dims.len() >= 2, "take_rows needs batch and row axes");
         let batch = dims[0];
         assert_eq!(index.dims(), &[batch], "take_rows index must be [B]");
+        Self::validate_index(index, dims[1]);
+        assert!(i32::try_from(batch).is_ok(), "batch exceeds S32 index range");
+        let mut result_dims = vec![batch];
+        result_dims.extend_from_slice(&dims[2..]);
+        if batch == 0 {
+            return self.builder.fill(self.ty.element, &result_dims, 0);
+        }
+        assert!(dims[1] > 0, "cannot take rows from an empty axis");
         let coordinates = Tensor::concat(
             &[
                 self.builder.iota(ElementType::S32, &[batch, 1], 0),
-                index.convert(ElementType::S32).reshape(&[batch, 1]),
+                Self::clamp_gather_index(index, dims[1]).reshape(&[batch, 1]),
             ],
             1,
         );
@@ -1159,8 +1342,6 @@ impl Tensor {
             int_list(&offset_dims),
             i64_array(&slice_sizes)
         );
-        let mut result_dims = vec![batch];
-        result_dims.extend_from_slice(&dims[2..]);
         let ty = TensorType::new(self.ty.element, &result_dims);
         self.builder.op("stablehlo.gather", &[self, &coordinates], &attr, ty)
     }
@@ -1172,14 +1353,21 @@ impl Tensor {
     /// 行単位で書き込むため、行の中の配置を変えずに更新できる。
     pub fn scatter_rows(&self, index: &Tensor, rows: &Tensor) -> Tensor {
         let dims = self.dims();
+        assert!(dims.len() >= 2, "scatter_rows needs batch and row axes");
         let batch = dims[0];
         assert_eq!(index.dims(), &[batch], "scatter_rows index must be [B]");
         assert_eq!(rows.dims()[0], batch, "one row per batch");
         assert_eq!(&rows.dims()[1..], &dims[2..], "rows must match the operand rows");
+        assert_eq!(rows.ty.element, self.ty.element, "rows must match the operand type");
+        Self::validate_index(index, dims[1]);
+        assert!(i32::try_from(batch).is_ok(), "batch exceeds S32 index range");
+        if batch == 0 || dims[1] == 0 {
+            return self.clone();
+        }
         let coordinates = Tensor::concat(
             &[
                 self.builder.iota(ElementType::S32, &[batch, 1], 0),
-                index.convert(ElementType::S32).reshape(&[batch, 1]),
+                Self::checked_scatter_index(index, dims[1]).reshape(&[batch, 1]),
             ],
             1,
         );
@@ -1232,7 +1420,8 @@ impl Tensor {
             let scalar = TensorType::new(operand.ty.element, &[]);
             scalars.extend([scalar.clone(), scalar]);
         }
-        let region = keys.builder.region(&scalars, |args| vec![args[0].lt(&args[1])]);
+        let region =
+            keys.builder.region(&scalars, |args| vec![args[0].compare_total_order(&args[1], "LT")]);
         let attr = format!("{{dimension = {axis} : i64, is_stable = {stable}}}");
         let types = operands.iter().map(|operand| operand.ty.clone()).collect::<Vec<_>>();
         keys.builder.multi_op("stablehlo.sort", &operands, &[region], &attr, &types)
@@ -1482,5 +1671,57 @@ mod tests {
         });
         let leaked = leaked.expect("loop body ran");
         let _ = &leaked + 1;
+    }
+
+    #[test]
+    #[should_panic(expected = "module name must be an identifier")]
+    fn empty_module_name_panics() {
+        let _ = Builder::new("");
+    }
+
+    #[test]
+    #[should_panic(expected = "module name must be an identifier")]
+    fn digit_leading_module_name_panics() {
+        let _ = Builder::new("1invalid");
+    }
+
+    #[test]
+    #[should_panic(expected = "at least one state tensor")]
+    fn empty_while_loop_panics() {
+        let builder = Builder::new("empty_while");
+        let _ = builder.while_loop(&[], |_| builder.scalar(ElementType::Pred, false), |_| vec![]);
+    }
+
+    #[test]
+    fn while_loop_panic_restores_region_stack() {
+        let builder = Builder::new("recover");
+        let x = builder.parameter(ElementType::S32, &[2]);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = builder.while_loop(
+                std::slice::from_ref(&x),
+                |args| args[0].gt(0),
+                |args| args.to_vec(),
+            );
+        }));
+        assert!(caught.is_err());
+        let text = builder.build(&[&x + 1]);
+        assert!(text.contains("stablehlo.add"), "{text}");
+    }
+
+    #[test]
+    #[should_panic(expected = "cannot broadcast dim 2 to 3")]
+    fn broadcast_in_dim_rejects_mismatched_dim() {
+        let builder = Builder::new("bad_bcast");
+        let x = builder.parameter(ElementType::S32, &[2]);
+        let _ = x.broadcast_in_dim(&[3], &[0]);
+    }
+
+    #[test]
+    #[should_panic(expected = "concat dim mismatch")]
+    fn concat_rejects_mismatched_non_axis_dim() {
+        let builder = Builder::new("bad_concat");
+        let a = builder.parameter(ElementType::S32, &[1, 2]);
+        let b = builder.parameter(ElementType::S32, &[1, 3]);
+        let _ = Tensor::concat(&[a, b], 0);
     }
 }

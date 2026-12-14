@@ -8,7 +8,7 @@
 ## 1. PJRT プラグインを読み込んでクライアントを作成する
 
 実行時に PJRT プラグインの共有ライブラリを読み込み、`Client` を作成する。
-作成された `Client` は、最初のアドレス可能なデバイスをコンパイルとバッファ転送の対象とする。
+デバイス指定のない `compile` や `buffer_from_host` は最初のアドレス可能デバイス（0 番）を対象とし、複数デバイスを使う場合は `compile_portable` と `execute_on_device` を用いる（詳細は [実践レシピ集](examples.md) と [PJRT 接続層](../api/pjrt.md) を参照）。
 
 ```rust,no_run
 use rsshogi_xla::pjrt::Plugin;
@@ -18,6 +18,7 @@ let plugin = Plugin::load(&plugin_path)?;
 let client = plugin.create_client()?;
 
 println!("platform: {}", client.platform_name()?);
+println!("device_count: {}", client.device_count());
 println!("devices: {:?}", client.device_kinds()?);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -141,10 +142,11 @@ assert!(mlir.contains("module @step_once"));
 ```rust
 use rsshogi::board::{Position, STARTPOS_SFEN};
 use rsshogi::labels::policy::MoveLabel;
+use rsshogi::types::Move;
 use rsshogi_xla::labels::move_from_label;
 
 let pos = Position::from_sfen(STARTPOS_SFEN)?;
-let mv = pos.move_from_usi("7g7f").unwrap();
+let mv = Move::from_usi("7g7f").unwrap();
 
 // Move -> MoveLabel（デバイスへ渡す整数値）
 let label = MoveLabel::from_move(mv, pos.turn()).unwrap();

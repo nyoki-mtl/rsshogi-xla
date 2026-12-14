@@ -155,7 +155,73 @@ assert!(mlir.contains("module @search_repetition"));
 
 ---
 
-## 4. 生成した StableHLO の書き出しとプロファイル用データ出力
+## 4. 複数デバイスでポータブル実行可能体を並列実行する（`compile_portable`）
+
+複数チップ構成の TPU や、複数仮想デバイスを有効にした CPU PJRT（`XLA_FLAGS=--xla_force_host_platform_device_count=2`）では、`Client::compile_portable` でポータブル実行可能体を 1 回だけコンパイルし、`std::thread::scope` などから各デバイスへ入力を配置して並列に `execute_on_device` を呼び出せる。
+`Client`、`Executable`、`Buffer` はいずれも `Send + Sync` を実装しているため、スレッド間で安全に共有できる。
+
+```rust,no_run
+use rsshogi::board::{Position, STARTPOS_SFEN};
+use rsshogi::types::{EnteringKingRule, HandPiece, Square};
+use rsshogi_xla::board::NormalizedPosition;
+use rsshogi_xla::board::playout::random_playout_program;
+use rsshogi_xla::pjrt::Plugin;
+
+let batch = 32usize;
+let steps = 160i32;
+let mlir = random_playout_program(batch as i64, EnteringKingRule::Point27, steps);
+
+let plugin = Plugin::load(std::env::var("RSSHOGI_XLA_PJRT_PLUGIN")?)?;
+let client = plugin.create_client()?;
+let executable = client.compile_portable(&mlir)?;
+assert!(executable.is_portable());
+
+let start = NormalizedPosition::from_position(&Position::from_sfen(STARTPOS_SFEN)?);
+let b = batch as i64;
+let device_count = client.device_count();
+
+std::thread::scope(|scope| -> rsshogi_xla::pjrt::Result<()> {
+    let mut handles = Vec::with_capacity(device_count);
+    for device_index in 0..device_count {
+        let client = &client;
+        let executable = &executable;
+        let start = &start;
+        handles.push(scope.spawn(move || -> rsshogi_xla::pjrt::Result<i32> {
+            let inputs = [
+                client.buffer_from_host_on_device(
+                    device_index,
+                    &start.board.repeat(batch),
+                    &[b, Square::COUNT as i64],
+                )?,
+                client.buffer_from_host_on_device(
+                    device_index,
+                    &start.hand_values().repeat(batch),
+                    &[b, 2, HandPiece::COUNT as i64],
+                )?,
+                client.buffer_from_host_on_device(device_index, &vec![0i32; batch], &[b])?,
+                client.buffer_from_host_on_device(device_index, &vec![1i32; batch], &[b])?,
+                client.buffer_from_host_on_device(device_index, &[device_index as u32 + 1], &[])?,
+            ];
+            let refs = inputs.iter().collect::<Vec<_>>();
+            let outputs = executable.execute_on_device(device_index, &refs)?;
+            Ok(outputs[5].to_host::<i32>()?[0])
+        }));
+    }
+    for (device_index, handle) in handles.into_iter().enumerate() {
+        let loop_steps = handle.join().expect("worker thread panicked")?;
+        println!("device {device_index}: completed in {loop_steps} steps");
+    }
+    Ok(())
+})?;
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+> [!NOTE]
+> `execute_on_device` は実行前に、すべての引数バッファが同一の `Client` に属し、かつ指定した `device_index` のデバイス上に配置されていることを検証する。別クライアントまたは別デバイス上のバッファを渡した場合は実行前にエラーを返す。
+
+---
+
+## 5. 生成した StableHLO の書き出しとプロファイル用データ出力
 
 `random_playout` サンプルでは、環境変数 `RSSHOGI_XLA_MLIR_OUT` にファイルパスを指定すると、コンパイル前の StableHLO MLIR テキストと、プロファイラへそのまま入力できる JSON 形式の入力データ（`<path>.inputs.json`）を書き出す。
 
@@ -169,12 +235,15 @@ cargo run --locked --release -p rsshogi-xla --example random_playout -- 64 160 1
 
 ---
 
-## 5. リポジトリ同梱のサンプルプログラム一覧
+## 6. リポジトリ同梱のサンプルプログラム一覧
 
-`crates/rsshogi-xla/examples/` には、目的別の 3 つのサンプルプログラムが同梱されている。
+`crates/rsshogi-xla/examples/` には、目的別の 6 つのサンプルプログラムが同梱されている。
 
 | サンプル名 | 実行コマンド例 | 役割と出力内容 |
 | :--- | :--- | :--- |
 | `reference_position` | `cargo run --locked -p rsshogi-xla --example reference_position -- "<SFEN>"` | PJRT プラグイン不要。ホスト側の `rsshogi` を用いて、指定した SFEN（省略時は平手初期局面）の合法手数とソート済み USI 指し手一覧を出力する。 |
+| `reference_playout` | `cargo run --locked --release -p rsshogi-xla --example reference_playout -- 256 320 1 3` | PJRT プラグイン不要。通常の `rsshogi`（CPU）で `random_playout` と同じ条件の乱数対局を実行し、比較用のスループットを計測する。 |
+| `reference_perft` | `cargo run --locked --release -p rsshogi-xla --example reference_perft -- startpos 5 10 1` | PJRT プラグイン不要。通常の `rsshogi` の `compute_perft` で指定局面と深さの葉の数と CPU 速度を計測する。 |
 | `pjrt_connection` | `cargo run --locked --release -p rsshogi-xla --example pjrt_connection -- /path/to/plugin.so` | `examples/pjrt_connection.mlir` を指定プラグインでコンパイル・実行し、6 種類の基本演算の結果を Rust の期待値と照合する。 |
 | `random_playout` | `RSSHOGI_XLA_PJRT_PLUGIN=/path/to/plugin.so cargo run --locked --release -p rsshogi-xla --example random_playout -- 256 320 1 3` | バッチサイズ（既定 `256`）、最大手数（既定 `320`）、シード（既定 `1`）、計測反復回数（既定 `3`）を指定してデバイス上で乱数対局を実行し、コンパイル時間、毎秒手数（`moves_per_second`）、停止理由の内訳（`stop_counts`）、および行動列の 64-bit FNV-1a ダイジェスト（`digest`）を出力する。 |
+| `perft` | `RSSHOGI_XLA_PJRT_PLUGIN=/path/to/plugin.so cargo run --locked --release -p rsshogi-xla --example perft -- 128 1024 262144 startpos:5:3` | 親の数、子の数、段の容量と `局面名:depth:反復回数` を指定してデバイス上で perft を実行し、コンパイル時間、実行時間、葉の数を出力する（参照値がある深さは一致を検証する）。 |

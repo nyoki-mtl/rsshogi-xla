@@ -48,7 +48,7 @@ TPU のベクトルは 128 本のレーンを持つ。`B` が 128 の倍数な�
 
 同時に、`blockers(tables, &occupied)` で占有マスクを `Bf16` に変換し、`tables.between_by_middle`（`Bf16 [81, 81 * 88]`）と第 0 軸で `dot_general` を計算して、2 マス `(f, s)` の間にある駒の数（`S32 [B, 81, 81]`）を一括で数える。
 
-```rust
+```rust,ignore
 let weights = piece_reach(tables, board);
 let reach = weights.gt(0.0f32);
 let attack = &reach & blockers(tables, &occupied).eq(0);
@@ -64,7 +64,7 @@ let attack = &reach & blockers(tables, &occupied).eq(0);
 
 遮りを無視すれば自玉に届く相手駒 `reach_king`（`Pred [B, 81]`）のうち、自玉との間に駒がないものが王手駒になる。`between_king`（`Pred [B, 81, 81]`）は自玉と各マス `f` の間にあるマス `x` で、求め方は次のステップで説明する。自玉との間の駒の数 `blockers_to_king`（`S32 [B, 81]`）は、次のステップのピンの判定と共有する。
 
-```rust
+```rust,ignore
 let king_mask = board.eq(KING);
 let to_king = king_mask.reshape(&[batch, 1, N]);
 let reach_king = &opponent & (&reach & &to_king).any(&[2]);
@@ -133,7 +133,7 @@ let check_count = checkers.convert(ElementType::S32).sum(&[1]);
 
 これと実際に利きが届く `attack` の論理積が合法な移動で、その位置の手の重み `weights` を選んだものが `moves`（`Bf16 [B, 81, 81]`）になる。手の重みは到達の表 `reach` が持つ値で、成らずに動けるなら `1`、成って動けるなら `16` を足した値になる（[定数テーブル](attack-tables.md#1-reach空盤面での到達表)）。
 
-```rust
+```rust,ignore
 let movers = &own & !&king_mask & !&pinned;
 let targets = !&own & &target_ok;
 let king_targets = !&own & !&attacked;
@@ -146,7 +146,7 @@ let moves = (&attack & (other_ok | king_ok)).select(&weights, 0.0f32);
 
 `moves` を `by_direction` に渡し、`tables.direction`（`Bf16 [81, 81, 10]`）との `dot_general` を 1 回だけ計算して、移動元軸を畳み込んだ和 `counts`（`F32 [B, 10, 81]`）を得る。同じ移動先と方向クラスに入る移動元は 1 本の線上（8 マス以下）か桂の 1 マスにあるため、不成の数は `16` 未満で成りの数と混ざらない。不成のマスクは `counts` を `S32` にした下位 4 ビットが `0` でないこと、成りのマスクは `counts >= 16` で取り出す。
 
-```rust
+```rust,ignore
 let counts = by_direction(tables, &legal.moves);
 let non_promote = (counts.convert(ElementType::S32) & (i32::from(PROMOTE_MOVE) - 1)).ne(0);
 let promote = counts.ge(f32::from(PROMOTE_MOVE));
