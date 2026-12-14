@@ -81,7 +81,8 @@ assert!(mlir.contains("module @initial_legal_moves"));
 ## 開発と検証
 
 Rust 1.95.0 と `make` を使う。
-通常のテストの入口はローカルの `make check` である（GitHub Actions は mdBook のビルドと GitHub Pages 公開のみを担う）。
+通常のテストの入口はローカルの `make check` である。
+GitHub Actions は GitHub Pages への文書公開と、リリース用タグからの crates.io 公開を担う。
 以下のローカルチェックは PJRT プラグインなしで実行できる。
 
 ```sh
@@ -122,7 +123,7 @@ mdBook を導入した環境では `make docs` で利用者向け文書をビル
 crates/rsshogi-xla/    将棋のルールのグラフ、PJRT 接続層、StableHLO 構築層、example
 docs/book/             利用者向け文書の mdBook ソース
 scripts/               バインディング生成と Colab TPU 実行のスクリプト
-.github/workflows/     mdBook の GitHub Pages 公開（docs.yml）
+.github/workflows/     GitHub Pages 公開（docs.yml）と crates.io 公開（rust-release.yml）
 ```
 
 ## 設計の方針

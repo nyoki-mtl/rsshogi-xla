@@ -38,7 +38,8 @@ rsshogi-xla = { git = "https://github.com/nyoki-mtl/rsshogi-xla" }
 ### PJRT プラグイン不要の基本チェック
 
 クローン直後の動作確認や、グラフ構築ロジック、定数テーブル、正規化変換の検証は PJRT プラグインなしで実行できる。
-通常のテストと品質検査の入口はローカルの `make check` であり、GitHub Actions では mdBook のビルドと GitHub Pages への公開（`.github/workflows/docs.yml`）のみを実行する。
+通常のテストと品質検査はローカルの `make check` で行う。
+GitHub Actions では文書とクレートの公開を行う。
 
 ```console
 make check

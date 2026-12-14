@@ -6,7 +6,8 @@
 
 ## 4 段階の検証分離
 
-通常の品質チェックの入口はローカルの `make check` であり、GitHub Actions では mdBook のビルドと GitHub Pages への公開（`.github/workflows/docs.yml`）のみを実行する。
+通常の品質チェックはローカルの `make check` で行う。
+GitHub Actions では文書とクレートの公開を行う。
 
 | 段階 | 実行コマンド / スクリプト | 検証対象 | PJRT プラグインの要否 |
 | :---: | :--- | :--- | :---: |
